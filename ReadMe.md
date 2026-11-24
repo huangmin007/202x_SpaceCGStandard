@@ -81,7 +81,7 @@ SpaceCG 常用的标准代码库，提供跨项目复用的基础组件、工具类和领域特定模块（设备通
 - **目标框架**：.NET Framework 4.8（SDK 风格 csproj，`UseWPF`）
 - **依赖**：`SpaceCG.Standard`
 - **模块**：
-  - `Controls/` — ImageButtons 族（Toggle/Radio）、ImageSequence（序列帧播放）、OverlayContentWindow（悬浮窗口）、DemoBaseWindow / DemoControlManager（演示导航框架）
+  - `Controls/` — ImageButtons 族（Toggle/Radio）、ImageSequence（序列帧播放）、ElementOverlayWindow（元素悬浮窗口，airspace 空域覆盖；旧 `OverlayContentWindow` 已标记 [Obsolete]）、DemoBaseWindow / DemoControlManager（演示导航框架）
   - `Converters/` — Boolean/Visibility 转换器
   - `Extensions/` — Window/UIElement/Bitmap/Application 扩展
   - `ComponentModel/` — NotifyPropertyChangedBase（INPC 基类）
@@ -180,4 +180,4 @@ SpaceCG.Standard                           （无项目引用、无 NuGet 依赖）
 - [ ] **API 文档** — 基于 XML 文档注释生成 Sandcastle/DocFX 静态文档站点
 
 ---
-最后更新：2026-11-12
+最后更新：2026-11-24

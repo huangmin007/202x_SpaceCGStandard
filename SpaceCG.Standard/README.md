@@ -405,7 +405,7 @@ dotnet build SpaceCG.Standard\SpaceCG.Standard.csproj -c Release
 | `SpaceCG.Standard.LedRenderer.Wpf` | net48 | 灯带渲染 WPF 层（截帧引擎 DrawingWpfElement、场景编排 LedRenderManager、动画笔刷工厂） |
 | `SpaceCG.Standard.NModbus` | net48 | NModbus 3.0.83 扩展层：总线同步器、数据区/点源、串口扩展 |
 | `SpaceCG.Standard.Windows` | net48 | Windows API 封装：设备枚举、热插拔监听 |
-| `SpaceCG.Standard.Wpf` | net48 | WPF 控件库（ImageButtons、ImageSequence、OverlayContentWindow、Demo 导航框架、转换器、扩展方法） |
+| `SpaceCG.Standard.Wpf` | net48 | WPF 控件库（ImageButtons、ImageSequence、ElementOverlayWindow、Demo 导航框架、转换器、扩展方法） |
 | `SP_SpaceCG.Standard.Trace` / `SP_SpaceCG.Interop.SerialPortResolver` | 共享项目 | 跨平台日志 / Windows 串口号解析（源码编译期合并进消费项目） |
 | `Z_TestWpfApp` | net48 | 集成测试台（ImageSequence、ImageButtons、日志、串口、灯带场景） |
 
