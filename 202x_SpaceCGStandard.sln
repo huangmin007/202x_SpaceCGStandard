@@ -28,6 +28,10 @@ Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "SP_SpaceCG.Interop.SerialPo
 EndProject
 Project("{D954291E-2A0B-460D-934E-DC6B0785DB48}") = "SP_SpaceCG.Extensions.SerialPortExtensions", "SP_SpaceCG.Extensions.SerialPortExtensions\SP_SpaceCG.Extensions.SerialPortExtensions.shproj", "{7B54A78F-621F-4BE2-A23E-5A837F317157}"
 EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "SpaceCG.SharpDX.Wpf", "SpaceCG.SharpDX.Wpf\SpaceCG.SharpDX.Wpf.csproj", "{271BAD89-38FA-4D09-F1CA-C26F8E729D04}"
+EndProject
+Project("{FAE04EC0-301F-11D3-BF4B-00C04F79EFBC}") = "Z_TestSDX", "Z_TestSDX\Z_TestSDX.csproj", "{5EAA9ABA-001E-4387-8DD0-4ADED0312DDF}"
+EndProject
 Global
 	GlobalSection(SolutionConfigurationPlatforms) = preSolution
 		Debug|Any CPU = Debug|Any CPU
@@ -62,6 +66,14 @@ Global
 		{3879E066-E41C-48FF-A8AC-3080287FB06C}.Debug|Any CPU.Build.0 = Debug|Any CPU
 		{3879E066-E41C-48FF-A8AC-3080287FB06C}.Release|Any CPU.ActiveCfg = Release|Any CPU
 		{3879E066-E41C-48FF-A8AC-3080287FB06C}.Release|Any CPU.Build.0 = Release|Any CPU
+		{271BAD89-38FA-4D09-F1CA-C26F8E729D04}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{271BAD89-38FA-4D09-F1CA-C26F8E729D04}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{271BAD89-38FA-4D09-F1CA-C26F8E729D04}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{271BAD89-38FA-4D09-F1CA-C26F8E729D04}.Release|Any CPU.Build.0 = Release|Any CPU
+		{5EAA9ABA-001E-4387-8DD0-4ADED0312DDF}.Debug|Any CPU.ActiveCfg = Debug|Any CPU
+		{5EAA9ABA-001E-4387-8DD0-4ADED0312DDF}.Debug|Any CPU.Build.0 = Debug|Any CPU
+		{5EAA9ABA-001E-4387-8DD0-4ADED0312DDF}.Release|Any CPU.ActiveCfg = Release|Any CPU
+		{5EAA9ABA-001E-4387-8DD0-4ADED0312DDF}.Release|Any CPU.Build.0 = Release|Any CPU
 	EndGlobalSection
 	GlobalSection(SolutionProperties) = preSolution
 		HideSolutionNode = FALSE

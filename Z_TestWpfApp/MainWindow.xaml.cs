@@ -17,6 +17,7 @@ using System.Windows.Input;
 using System.Windows.Media;
 using HidSharp;
 using NModbus;
+using SharpDX.MediaFoundation;
 using SpaceCG;
 using SpaceCG.Controls;
 using SpaceCG.Device;
@@ -26,6 +27,7 @@ using SpaceCG.Generic;
 using SpaceCG.IO;
 using SpaceCG.NModbus;
 using SpaceCG.NModbus.Data;
+using SpaceCG.Controls;
 using Trace = System.Diagnostics.Trace;
 
 namespace Z_TestWpfApp
@@ -47,16 +49,19 @@ namespace Z_TestWpfApp
         private ModbusSynchronizer _modbusSynchronizer;
 
         private SerialPort _serialPort;
-
         private ElementOverlayWindow _foregroundWindow;
+
+        private string _videoPath = "D:\\Videos\\TestVideo\\Demo_4k.mp4";
+        //private string _videoPath = "D:\\Videos\\TestVideo\\1.mov"; //4K_Alpha.mov
+        //private string _videoPath = "D:\\Videos\\TestVideo\\Brain.mov";
 
         public MainWindow()
         {
-            InitializeComponent();            
+            InitializeComponent();
+            MediaManager.Startup();
             Trace.Listeners.Add(new LoggerTraceListener(true));
 
             demoControlManager = new DemoControlManager(this);
-
 
             var btn = new Button()
             {
@@ -70,7 +75,6 @@ namespace Z_TestWpfApp
             _foregroundWindow = new ElementOverlayWindow(button0);
             //_foregroundWindow.OverlayContent = btn;
             //_foregroundWindow.Show();
-
         }
 
         protected override void OnClosing(CancelEventArgs e)
@@ -84,6 +88,9 @@ namespace Z_TestWpfApp
             _master?.Dispose();
 
             _serialPort?.Dispose();
+
+
+            MediaManager.Shutdown();
         }
 
         protected override void OnKeyDown(KeyEventArgs e)
@@ -128,15 +135,21 @@ namespace Z_TestWpfApp
             }
         }
 
+        //VideoFrameSequence vfSeq;
+
         private void Window_Loaded(object sender, RoutedEventArgs e)
         {
-            _monitor = new DeviceWatcher();   // 默认 AutoDispatch
-            _monitor.DeviceChanged += (s, ev) =>
+            //vfSeq = new  VideoFrameSequence();
+            //vfSeq.Open(new Uri(_videoPath));
+            //Image_View.Source = vfSeq.Source;
+
+            //_monitor = new DeviceWatcher();   // 默认 AutoDispatch
+            //_monitor.DeviceChanged += (s, ev) =>
             {
                 // 已在 UI 线程（通过 SynchronizationContext.Post 回到 Start 调用线程），可直接操作控件
                 //Trace.WriteLine($"[{ev.Category}] {(ev.IsArrival ? "接入" : "移除")} {ev.DeviceName} {ev.DevicePath}\r\n");
             };
-            _monitor.Start();
+            //_monitor.Start();
 
             //var factory = new ModbusFactory();
             //_master = factory.CreateRtuMaster("CH A", 38400);

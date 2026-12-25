@@ -38,6 +38,8 @@
             <!-- D:\SpaceCG\0A_Projects\2024\2024_WPF_Animation\WPF_Animation\WPF_Animations\bin\Debug\net6.0-windows\Resources\KeyFrames -->
             <sg:ImageSequence x:Name="imageSeq" FilePath="D:\SpaceCG\0A_Projects\2024\2024_WPF_Animation\WPF_Animation\WpfApp_KFs\bin\Debug\net6.0-windows\Car_KFs.zip" AutoPlay="False" CacheStep="0" RenderChanged="ImageSeq_RenderChanged" />
 
+            <Image Name="Image_View" Source="D:\Pictures\Resources\zh-CN.jpg\0.Page_Content_CN.jpg" VerticalAlignment="Bottom" />
+
             <Grid Grid.Column="1">
                 <Rectangle Name="Rectangle_0" Fill="Blue" Margin="100" />
 

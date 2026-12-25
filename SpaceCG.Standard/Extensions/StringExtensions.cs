@@ -48,7 +48,7 @@ namespace SpaceCG.Extensions
         }
 
         /// <summary>
-        /// 判断文件名（或路径）的扩展名是否为常见视频格式。
+        /// 判断本地文件名（或路径）的扩展名是否为常见视频格式。
         /// <para>扩展名比较忽略大小写，支持：mp4, mkv, m4v, mov, avi, webm, ts, mts, m2ts, flv, wmv。</para>
         /// </summary>
         /// <param name="fileName">文件名或文件路径</param>
@@ -79,7 +79,7 @@ namespace SpaceCG.Extensions
             return false;
         }
         /// <summary>
-        /// 判断文件名（或路径）的扩展名是否为常见图片格式。
+        /// 判断本地文件名（或路径）的扩展名是否为常见图片格式。
         /// <para>扩展名比较忽略大小写，支持：jpg, jpeg, png, bmp, webp, gif, tif, tiff, ico, heic, heif。</para>
         /// </summary>
         /// <param name="fileName">文件名或文件路径</param>
@@ -110,12 +110,12 @@ namespace SpaceCG.Extensions
             return false;
         }
         /// <summary>
-        /// 判断文件名（或路径）的扩展名是否为常见音频频格式。
+        /// 判断本地文件名（或路径）的扩展名是否为常见音频频格式。
         /// <para>扩展名比较忽略大小写，支持：mp3, wav。</para>
         /// </summary>
         /// <param name="fileName">文件名或文件路径</param>
         /// <returns>是音频文件扩展名返回 <c>true</c>；null/空白/无扩展名返回 <c>false</c></returns>
-        public static bool IsAudioExtensions(this string fileName)
+        public static bool IsAudioExtension(this string fileName)
         {
             if (string.IsNullOrWhiteSpace(fileName)) return false;
 
