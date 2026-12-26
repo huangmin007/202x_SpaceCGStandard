@@ -45,10 +45,10 @@ using SharpDX.Direct3D9;
 namespace SpaceCG.Renderer
 {
     /// <summary>
-    /// 带全屏 Quad 绘制能力的抽象中间基类。继承 <see cref="D3D9RendererBase"/> 不改变顶层契约：只集中「画一个贴满 RT 的四边形」的样板。
+    /// 带全屏 Quad 绘制能力的抽象中间基类。继承 <see cref="D3D9Renderer"/> 不改变顶层契约：只集中「画一个贴满 RT 的四边形」的样板。
     /// <para>线程安全级别与基类一致：线程不安全，Render / Dispose 由调用方串行执行。</para>
     /// </summary>
-    public abstract class D3D9QuadRendererBase : D3D9RendererBase
+    public abstract class D3D9QuadRenderer : D3D9Renderer
     {
         /// <summary>D3DFVF_XYZRHW | D3DFVF_TEX1 的顶点，字段顺序必须与 FVF 一致。</summary>
         [StructLayout(LayoutKind.Sequential)]
@@ -63,7 +63,7 @@ namespace SpaceCG.Renderer
 
         /// <summary>校验并借用 RT（交给基类），随后按 RT 尺寸准备全屏顶点。</summary>
         /// <param name="d3d9RTSurface">外部持有的 A8R8G8B8 / Usage.RenderTarget Surface</param>
-        protected D3D9QuadRendererBase(Surface d3d9RTSurface) : base(d3d9RTSurface)
+        protected D3D9QuadRenderer(Surface d3d9RTSurface) : base(d3d9RTSurface)
         {
             // 屏幕空间坐标减 0.5 是 D3D9 的半像素偏移约定，保证 texel 与像素对齐；
             // 尺寸直接取基类的 Width / Height，调用方无需再传。

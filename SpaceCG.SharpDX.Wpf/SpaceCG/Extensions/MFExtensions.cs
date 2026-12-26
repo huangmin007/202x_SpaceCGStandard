@@ -85,10 +85,13 @@ namespace SpaceCG.Extensions
         public static int GetAdapterIndex(this AdapterSelectionMode mode)
         {
             var adapterCount = _direct3DEx.AdapterCount;
+            var adapterDetails = new AdapterDetails[adapterCount];
+
             for (int i = 0; i < adapterCount; i++)
             {
-                var adapterDetails = _direct3DEx.GetAdapterIdentifier(i);
-                Trace.TraceInformation($"Adapter({i}) DeviceName:{adapterDetails.DeviceName} DeviceId:{adapterDetails.DeviceId} VendorId:0x{adapterDetails.VendorId:X4} ");
+                var adapterIdentifier = _direct3DEx.GetAdapterIdentifier(i);
+                adapterDetails[i] = adapterIdentifier;
+                Trace.TraceInformation($"Adapter({i}) DeviceName:{adapterIdentifier.DeviceName} DeviceId:{adapterIdentifier.DeviceId} VendorId:0x{adapterIdentifier.VendorId:X4} ");
             }
 
             switch (mode)
@@ -97,26 +100,26 @@ namespace SpaceCG.Extensions
 
                 case AdapterSelectionMode.Auto:
                     for (int i = 0; i < adapterCount; i++)
-                        if (_direct3DEx.GetAdapterIdentifier(i).VendorId == 0x10DE) return i;   // Nvidia
+                        if (adapterDetails[i].VendorId == 0x10DE) return i;   // Nvidia
                     for (int i = 0; i < adapterCount; i++)
-                        if (_direct3DEx.GetAdapterIdentifier(i).VendorId == 0x1002) return i;   // AMD
+                        if (adapterDetails[i].VendorId == 0x1002) return i;   // AMD
                     for (int i = 0; i < adapterCount; i++)
-                        if (_direct3DEx.GetAdapterIdentifier(i).VendorId == 0x8086) return i;   // Intel
+                        if (adapterDetails[i].VendorId == 0x8086) return i;   // Intel
                     return 0;
 
                 case AdapterSelectionMode.NVIDIA:
                     for (int i = 0; i < adapterCount; i++)
-                        if (_direct3DEx.GetAdapterIdentifier(i).VendorId == 0x10DE) return i;   // Nvidia
+                        if (adapterDetails[i].VendorId == 0x10DE) return i;   // Nvidia
                     return 0;
 
                 case AdapterSelectionMode.AMD:
                     for (int i = 0; i < adapterCount; i++)
-                        if (_direct3DEx.GetAdapterIdentifier(i).VendorId == 0x1002) return i;   // AMD
+                        if (adapterDetails[i].VendorId == 0x1002) return i;   // AMD
                     return 0;
 
                 case AdapterSelectionMode.Intel:
                     for (int i = 0; i < adapterCount; i++)
-                        if (_direct3DEx.GetAdapterIdentifier(i).VendorId == 0x8086) return i;   // Intel
+                        if (adapterDetails[i].VendorId == 0x8086) return i;   // Intel
                     return 0;
 
                 default:
@@ -303,40 +306,35 @@ namespace SpaceCG.Extensions
         }
         #endregion
 
-        /// <summary>
-        /// 从媒体引擎的流属性中读取视频帧率。
-        /// </summary>
-        /// <param name="engine">媒体引擎扩展接口。</param>
-        /// <returns>
-        /// 视频流帧率；没有视频流、属性不存在或数值无效时返回 0。
-        /// </returns>
-        /// <remarks>
-        /// <para>读取的属性为 MF_MT_FRAME_RATE，其值是一个打包的 VT_UI8 整数：</para>
-        /// <para>高 32 位为分子，低 32 位为分母，例如 30000 / 1001 表示约 29.97 fps。</para>
-        /// <para>音频流通常没有该属性，发生 <see cref="SharpDXException"/> 时会跳过。</para>
-        /// <para>当前属性是标量类型；若以后查询字符串、数组或 COM 对象类型属性，需要按 PROPVARIANT 规则清理。</para>
-        /// </remarks>
-        public static double GetStreamFrameRate(this MediaEngineEx engine)
+        /// <summary>从打开后的 MediaEngineEx 获取流属性的值。</summary>
+        /// <typeparam name="T"></typeparam>
+        /// <param name="engine"></param>
+        /// <param name="streamIndex"></param>
+        /// <param name="attribute"></param>
+        /// <param name="value"></param>
+        /// <returns></returns>
+        public static bool TryGetStreamAttributeValue<T>(this MediaEngineEx engine, int streamIndex, Guid attribute, out T value)
         {
-            var count = engine.NumberOfStreams;
-            for (int i = 0; i < count; i++)
-            {
-                try
-                {
-                    engine.GetStreamAttribute(i, MediaTypeAttributeKeys.FrameRate.Guid, out Variant variant);
-                    
-                    long packed = Convert.ToInt64(variant.Value);   // MF_MT_FRAME_RATE: VT_UI8 打包值
-                    int num = (int)(packed >> 32);            // 高 32 位分子
-                    int den = (int)(packed & 0xFFFFFFFF);     // 低 32 位分母
-                    if (num > 0 && den > 0) return (double)num / den;
-                }
-                catch (SharpDX.SharpDXException)
-                {
-                    continue;   // 音频流无此属性，跳过
-                }
-            }
+            value = default;
+            if (engine == null || engine.IsDisposed) return false;
 
-            return 0;
+            try
+            {
+                engine.GetStreamAttribute(streamIndex, attribute, out Variant variant);
+                if (variant.Value == null) return false;
+
+                if (variant.Value is T v)
+                {
+                    value = v;
+                    return true;
+                }
+                return false;
+            }
+            catch (SharpDXException ex)
+            {
+                Trace.TraceWarning($"TryGetStreamAttributeValue Exception: {ex.Message}");
+                return false;
+            }
         }
 
 
@@ -525,25 +523,34 @@ namespace SpaceCG.Extensions
             }
         }
 
+        /// <see cref="CreateDesignPlaceholder(int, int, string, string)"/>
+        public static ImageSource CreateDesignPlaceholder(string text, string description = null) => CreateDesignPlaceholder(640, 360, text, description);
+
         /// <summary>
         /// 创建设计器使用的占位图(矢量)。
         /// </summary>
+        /// <param name="width"></param>
+        /// <param name="height"></param>
         /// <param name="text">占位图底部显示的文本，通常传入控件名称或简短说明。</param>
         /// <param name="description">其它说明或描述信息。</param>
-        /// <returns>固定 320x180 的 <see cref="DrawingImage"/> 矢量占位图。</returns>
+        /// <returns>返回矢量占位图。</returns>
         /// <remarks>
         /// <para>占位图包含深色背景、边框、播放三角形和说明文本。</para>
         /// <para>返回的是矢量 <see cref="DrawingImage"/>，适合设计器中轻量显示和缩放。</para>
         /// <para>文本过长时不会自动换行；如果需要显示较长错误信息，请使用 <see cref="CreateTextBitmap"/>。</para>
         /// </remarks>
-        public static ImageSource CreateDesignPlaceholder(string text, string description = null)
+        public static ImageSource CreateDesignPlaceholder(int width, int height, string text, string description = null)
         {
             if (string.IsNullOrEmpty(text)) throw new ArgumentNullException(nameof(text));
 
-            const double width = 640;
-            const double height = 480;
-            const double triangleWidth = 90;
-            const double triangleHeight = 100;
+            if (width <= 0 || height <= 0)
+            {
+                width = 640;
+                height = 360;
+            }
+
+            const int triangleWidth = 90;
+            const int triangleHeight = 100;
 
             var centerX = width / 2.0;
             var centerY = height / 2.0;
@@ -585,9 +592,9 @@ namespace SpaceCG.Extensions
         /// <summary>
         /// 创建用于渲染到 D3D9 纹理中的错误提示位图。
         /// </summary>
-        /// <param name="text">要显示的文本，可以包含换行。</param>
         /// <param name="width">位图宽度，通常与 D3D9 渲染目标纹理宽度一致。</param>
         /// <param name="height">位图高度，通常与 D3D9 渲染目标纹理高度一致。</param>
+        /// <param name="text">要显示的文本，可以包含换行。</param>
         /// <returns>已冻结的 <see cref="PixelFormats.Pbgra32"/> 格式 <see cref="BitmapSource"/>。</returns>
         /// <remarks>
         /// <para>返回的位图可直接传给 <c>RenderBitmapSource</c> 写入 D3D9 RenderTarget 纹理。</para>
@@ -597,7 +604,7 @@ namespace SpaceCG.Extensions
         /// <exception cref="ArgumentOutOfRangeException">
         /// <paramref name="width"/> 或 <paramref name="height"/> 小于等于 0 时抛出。
         /// </exception>
-        public static BitmapSource CreateTextBitmap(string text, int width, int height)
+        public static BitmapSource CreateTextBitmap(int width, int height, string text)
         {
             if (width < 1 || height < 1) throw new ArgumentOutOfRangeException("size");
             if (string.IsNullOrEmpty(text)) throw new ArgumentNullException(nameof(text));

@@ -15,7 +15,7 @@
     -->
         <TextBlock Text="Hello World" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" />
         <sp:MEMediaElement Margin="10" Name="meElement" EnableTimeUpdate="False"  AdapterSelection="Intel" AutoPlay="True" Loop="True" 
-                       MFSource="" />
+                       MFSource="D:\Videos\TestVideo\synctest.mp4" />
 
         <Image Margin="100" Name="Image_test" d:Visibility="Hidden" Source="https://h66.net.cn/api/projects/demo/inline/cccff119322940f8913b1b91c0a3e2dd" />
 
@@ -23,7 +23,7 @@
         D:\Videos\TestVideo\synctest.mp4  20250529空间（消散）.mov RLE
         rtsp://admin:Space.2026@192.168.50.42:554/stream1
         -->
-        <sp:SRMediaElement Name="srMediaElement" AdapterSelection="Auto" MFSource="device://camera/0" />
+        <sp:SRMediaElement Name="srMediaElement" AdapterSelection="Auto" MFSource="D:\Videos\TestVideo\synctest.mp4~" />
         <!--D:\Videos\TestVideo\synctest.mp4  device://camera/0
     <MediaElement Name="myMediaElement" >
         <MediaElement.Triggers>
@@ -39,42 +39,80 @@
         </MediaElement.Triggers>
     </MediaElement>
     -->
-        <StackPanel Orientation="Vertical" Margin="0" HorizontalAlignment="Left">
-            <StackPanel.Resources>
+        <Grid Focusable="False" >
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*" />
+                <ColumnDefinition Width="*" />
+            </Grid.ColumnDefinitions>
+
+            <Grid.Resources>
                 <Style TargetType="Label">
+                    <Setter Property="Height" Value="26" />
                     <Setter Property="FontSize" Value="14" />
                     <Setter Property="Foreground" Value="Red" />
                 </Style>
-            </StackPanel.Resources>
-            <Label Content="{Binding MFSource, ElementName=meElement}" ContentStringFormat="MFSource: {0}" />
-            <Label Content="{Binding AutoPlay, ElementName=meElement}" ContentStringFormat="AutoPlay: {0}" />
-            <Label Content="{Binding Loop, ElementName=meElement}" ContentStringFormat="Loop: {0}" />
-            <Label Content="{Binding Muted, ElementName=meElement}" ContentStringFormat="Muted: {0}" />
-            <Label Content="{Binding Volume, ElementName=meElement}" ContentStringFormat="Volume: {0}" />
-            <Label Content="{Binding PlaybackRate, ElementName=meElement}" ContentStringFormat="PlaybackRate: {0}" />
-            <Label Content="{Binding Balance, ElementName=meElement}" ContentStringFormat="Balance: {0}" />
-            <Label Content="{Binding TimelineMarkerTimer, ElementName=meElement}" ContentStringFormat="TimelineMarkerTimer: {0}" />
-            <Label Content="{Binding RealTimeMode, ElementName=meElement}" ContentStringFormat="RealTimeMode: {0}" />
-            <Label Content="{Binding EnableTimeUpdate, ElementName=meElement}" ContentStringFormat="EnableTimeUpdate: {0}" />
-            <Label Content="{Binding AdapterSelection, ElementName=meElement}" ContentStringFormat="AdapterSelection: {0}" />
+                <Style TargetType="CheckBox">
+                    <Setter Property="FontSize" Value="14" />
+                    <Setter Property="Foreground" Value="Red" />
+                    <Setter Property="Height" Value="26" />
+                    <Setter Property="Focusable" Value="False" />
+                </Style>
+                <Style TargetType="TextBlock">
+                    <Setter Property="FontSize" Value="14" />
+                    <Setter Property="Foreground" Value="Red" />
+                    <Setter Property="Height" Value="25" />
+                    <Setter Property="Focusable" Value="False" />
+                </Style>
+            </Grid.Resources>
 
-            <Label Content="{Binding IsEnded, ElementName=meElement}" ContentStringFormat="IsEnded: {0}" />
-            <Label Content="{Binding IsPaused, ElementName=meElement}" ContentStringFormat="IsPaused: {0}" />
-            <Label Content="{Binding IsPlaying, ElementName=meElement}" ContentStringFormat="IsPlaying: {0}" />
-            <Label Content="{Binding HasVideo, ElementName=meElement}" ContentStringFormat="HasVideo: {0}" />
-            <Label Content="{Binding HasAudio, ElementName=meElement}" ContentStringFormat="HasAudio: {0}" />
-            <Label Content="{Binding CurrentTime, ElementName=meElement}" ContentStringFormat="CurrentTime: {0}" />
-            <Label Content="{Binding Duration, ElementName=meElement}" ContentStringFormat="Duration: {0}" />
-            <Label Content="{Binding PixelWidth, ElementName=meElement}" ContentStringFormat="PixelWidth: {0}" />
-            <Label Content="{Binding PixelHeight, ElementName=meElement}" ContentStringFormat="PixelHeight: {0}" />
-            <Label Content="{Binding FrameRate, ElementName=meElement}" ContentStringFormat="FrameRate: {0}" />
-            <Label Content="{Binding NumberOfStreams, ElementName=meElement}" ContentStringFormat="NumberOfStreams: {0}" />
+            <StackPanel Grid.Column="0" Orientation="Vertical" Margin="4" HorizontalAlignment="Left">               
+                <Label Content="{Binding MFSource, ElementName=meElement}" ContentStringFormat="MFSource: {0}" />
+                <Label Content="{Binding AutoPlay, ElementName=meElement}" ContentStringFormat="AutoPlay: {0}" />
+                <Label Content="{Binding Loop, ElementName=meElement}" ContentStringFormat="Loop: {0}" />
+                <Label Content="{Binding Muted, ElementName=meElement}" ContentStringFormat="Muted: {0}" />
+                <Label Content="{Binding Volume, ElementName=meElement}" ContentStringFormat="Volume: {0:F4}" />
+                <Label Content="{Binding PlaybackRate, ElementName=meElement}" ContentStringFormat="PlaybackRate: {0}" />
+                <Label Content="{Binding Balance, ElementName=meElement}" ContentStringFormat="Balance: {0:F4}" />
+                <Label Content="{Binding TimelineMarkerTimer, ElementName=meElement}" ContentStringFormat="TimelineMarkerTimer: {0}" />
+                <Label Content="{Binding RealTimeMode, ElementName=meElement}" ContentStringFormat="RealTimeMode: {0}" />
+                <Label Content="{Binding EnableTimeUpdate, ElementName=meElement}" ContentStringFormat="EnableTimeUpdate: {0}" />
+                <Label Content="{Binding AdapterSelection, ElementName=meElement}" ContentStringFormat="AdapterSelection: {0}" />
 
-            <Label Content="{Binding CanSeek, ElementName=meElement}" ContentStringFormat="CanSeek: {0}" />
-            <Label Content="{Binding CanPause, ElementName=meElement}" ContentStringFormat="CanPause: {0}" />
-            <Label Content="{Binding IsLiveSource, ElementName=meElement}" ContentStringFormat="IsLiveSource: {0}" />
-            <Label Content="{Binding HasSlowSeek, ElementName=meElement}" ContentStringFormat="HasSlowSeek: {0}" />
-            <Label Content="{Binding ErrorCode, ElementName=meElement}" ContentStringFormat="ErrorCode: {0}" />
-        </StackPanel>
+                <Label Content="{Binding IsEnded, ElementName=meElement}" ContentStringFormat="IsEnded: {0}" />
+                <Label Content="{Binding IsPaused, ElementName=meElement}" ContentStringFormat="IsPaused: {0}" />
+                <Label Content="{Binding IsPlaying, ElementName=meElement}" ContentStringFormat="IsPlaying: {0}" />
+                <Label Content="{Binding HasVideo, ElementName=meElement}" ContentStringFormat="HasVideo: {0}" />
+                <Label Content="{Binding HasAudio, ElementName=meElement}" ContentStringFormat="HasAudio: {0}" />
+                <Label Content="{Binding CurrentTime, ElementName=meElement}" ContentStringFormat="CurrentTime: {0}" />
+                <Label Content="{Binding Duration, ElementName=meElement}" ContentStringFormat="Duration: {0}" />
+                <Label Content="{Binding PixelWidth, ElementName=meElement}" ContentStringFormat="PixelWidth: {0}" />
+                <Label Content="{Binding PixelHeight, ElementName=meElement}" ContentStringFormat="PixelHeight: {0}" />
+                <Label Content="{Binding FrameRate, ElementName=meElement}" ContentStringFormat="FrameRate: {0}" />
+                <Label Content="{Binding NumberOfStreams, ElementName=meElement}" ContentStringFormat="NumberOfStreams: {0}" />
+
+                <Label Content="{Binding CanSeek, ElementName=meElement}" ContentStringFormat="CanSeek: {0}" />
+                <Label Content="{Binding CanPause, ElementName=meElement}" ContentStringFormat="CanPause: {0}" />
+                <Label Content="{Binding IsLiveSource, ElementName=meElement}" ContentStringFormat="IsLiveSource: {0}" />
+                <Label Content="{Binding HasSlowSeek, ElementName=meElement}" ContentStringFormat="HasSlowSeek: {0}" />
+                <Label Content="{Binding ErrorCode, ElementName=meElement}" ContentStringFormat="ErrorCode: {0}" />
+            </StackPanel>
+
+            <StackPanel Grid.Column="1" Orientation="Vertical" Margin="4" HorizontalAlignment="Right">
+                <CheckBox Content="自动播放(AutoPlay)" IsChecked="{Binding AutoPlay, ElementName=meElement}" />
+                <CheckBox Content="循环播放(Loop)" IsChecked="{Binding Loop, ElementName=meElement}" />
+                <CheckBox Content="静音(Muted)" IsChecked="{Binding Muted, ElementName=meElement}" />
+                
+                <TextBlock Text="0.0 静音，1.0 最大音量；实时生效。" />
+                <Slider Minimum="0.0" Maximum="1.0" SmallChange="0.05" LargeChange="0.1" Value="{Binding Volume, ElementName=meElement, Mode=TwoWay}" />
+                
+                <TextBlock Text="播放速率: 有效范围为 -3.0~3.0。" />
+                <Slider Minimum="-3.0" Maximum="3.0" SmallChange="0.05" LargeChange="0.1" Value="{Binding PlaybackRate, ElementName=meElement, Mode=TwoWay}" />
+
+                <TextBlock Text="左右声道平衡" />
+                <Slider Minimum="-1.0" Maximum="1.0" SmallChange="0.05" LargeChange="0.1" Value="{Binding Balance, ElementName=meElement, Mode=TwoWay}" />
+
+            </StackPanel>
+
+        </Grid>
     </Grid>
 </Window>

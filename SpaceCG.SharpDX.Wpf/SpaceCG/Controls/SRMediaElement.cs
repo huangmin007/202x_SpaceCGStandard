@@ -274,7 +274,7 @@ namespace SpaceCG.Controls
         private Task _renderTask;
         private CancellationTokenSource _renderCts;
 
-        private D3D9RendererBase _d3d9Renderer;
+        private D3D9Renderer _d3d9Renderer;
 
 
         #endregion

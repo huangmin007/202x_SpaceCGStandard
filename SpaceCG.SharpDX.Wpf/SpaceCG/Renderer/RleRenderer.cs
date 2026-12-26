@@ -203,7 +203,7 @@ namespace SpaceCG.Renderer
     }
 
     /// <summary>QuickTime Animation 16/24/32bpp 渲染器：统一解码到 BGRA 纹理后 StretchRectangle 到 RT。</summary>
-    public sealed class RleRenderer : D3D9RendererBase
+    public sealed class RleRenderer : D3D9Renderer
     {
         /// <summary>复用的 A8R8G8B8 动态纹理，避免每帧建纹理（PngRenderer 是每帧建）。</summary>
         private Texture _texture;

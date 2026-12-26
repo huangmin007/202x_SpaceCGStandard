@@ -24,7 +24,7 @@ namespace SpaceCG.Renderer
     /// YUY2 硬件渲染器：offscreen plain surface 两段式上传 + StretchRectangle，由驱动完成 YUV->RGB 颜色空间转换。
     /// <para>线程安全级别与基类一致：线程不安全，Render / Dispose 由调用方串行执行。</para>
     /// </summary>
-    public sealed class Yuy2HardwareRenderer : D3D9RendererBase
+    public sealed class Yuy2HardwareRenderer : D3D9Renderer
     {
         /// <summary>CPU 写入端：YUY2 / Pool.SystemMemory。useSystemMemoryStage=false 时不创建。</summary>
         private Surface _sys;

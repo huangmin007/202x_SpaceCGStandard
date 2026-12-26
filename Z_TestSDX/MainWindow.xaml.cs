@@ -13,6 +13,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Navigation;
 using System.Windows.Shapes;
+using SpaceCG.Controls;
 
 namespace Z_TestSDX
 {
@@ -34,9 +35,13 @@ namespace Z_TestSDX
             switch (e.Key)
             {
                 case Key.D1:
+                    var endpoints = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
+                    meElement.AudioEndpointId = endpoints[0].Id;
                     break;
 
                 case Key.D2:
+                    var endpoints2 = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
+                    meElement.AudioEndpointId = endpoints2[2].Id;
                     break;
 
                 case Key.D3:
@@ -149,6 +154,12 @@ namespace Z_TestSDX
         {
             var uri = new Uri($"https://h66.net/1.mp4/1.jpg");
             Trace.WriteLine($"{uri.IsFile},,{uri.LocalPath},,{uri.AbsoluteUri}");
+
+            var endpoints = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
+            foreach (var endpoint in endpoints)
+            {
+                Trace.WriteLine(endpoint);
+            }
 
             meElement.MarkerTimes.AddRange(new double[] { 2.0, 4.5, 5.5 });
         }

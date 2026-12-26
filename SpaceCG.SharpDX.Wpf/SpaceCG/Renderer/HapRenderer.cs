@@ -405,7 +405,7 @@ namespace SpaceCG.Renderer
     /// HAP 系列帧渲染类型：Snappy 解压到 DXT/BC 纹理后由全屏 Quad 采样输出到 RT。
     /// <para>线程安全级别与基类一致：线程不安全，Render / Dispose 由调用方串行执行。</para>
     /// </summary>
-    public sealed class HapRenderer : D3D9QuadRendererBase
+    public sealed class HapRenderer : D3D9QuadRenderer
     {
         // HLSL 必须保持纯 ASCII（含注释）：D3DX 编译器遇中文报 X3000。
         // g_Mode：0=Hap1/Hap5 取纹理的 a（DXT1 恒为 1）；1=HapY(TODO YCoCg)；

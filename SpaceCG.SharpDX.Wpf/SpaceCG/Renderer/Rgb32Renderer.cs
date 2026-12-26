@@ -35,7 +35,7 @@ using System.Windows;
 namespace SpaceCG.Renderer
 {
     /// <summary>RGB32 / ARGB32 原始帧渲染器：MFCopyImage 直写 Dynamic 纹理后 StretchRectangle 到 RT。</summary>
-    public sealed class Rgb32Renderer : D3D9RendererBase
+    public sealed class Rgb32Renderer : D3D9Renderer
     {
         private Texture _texture;
 

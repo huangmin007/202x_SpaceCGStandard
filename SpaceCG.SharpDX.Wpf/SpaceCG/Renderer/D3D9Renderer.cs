@@ -17,7 +17,7 @@ namespace SpaceCG.Renderer
     /// <remarks>
     /// 线程安全级别：线程不安全。D3D9 设备与 RenderTarget 由调用方持有，本类内部无锁，所有 Render / Dispose 调用必须由调用方在同一同步上下文（或同一把锁）内串行执行。
     /// </remarks>
-    public abstract class D3D9RendererBase : IDisposable
+    public abstract class D3D9Renderer : IDisposable
     {
         /// <summary>借用的 D3D9 设备（来自 RenderTarget Surface），派生类用于创建临时纹理/资源；不由本类释放。</summary>
         protected DeviceEx D3D9Device { get; private set; }
@@ -45,7 +45,7 @@ namespace SpaceCG.Renderer
         /// <param name="d3d9RTSurface">外部持有的 RenderTarget Surface；必须为未释放、A8R8G8B8、Usage.RenderTarget</param>
         /// <exception cref="ArgumentNullException">Surface 为 null 或已释放</exception>
         /// <exception cref="ArgumentException">格式不是 A8R8G8B8、Usage 不是 RenderTarget，或尺寸非法</exception>
-        public D3D9RendererBase(Surface d3d9RTSurface)
+        public D3D9Renderer(Surface d3d9RTSurface)
         {
             if (d3d9RTSurface == null || d3d9RTSurface.IsDisposed)
                 throw new ArgumentNullException(nameof(d3d9RTSurface));
@@ -91,7 +91,7 @@ namespace SpaceCG.Renderer
     }
 
     /// <summary>D3D9 Surface 指针渲染器：借用外部 Surface 指针并 StretchRectangle 到 RenderTarget。</summary>
-    public sealed class D3D9SurfacePtrRenderer : D3D9RendererBase
+    public sealed class D3D9SurfacePtrRenderer : D3D9Renderer
     {
         /// <summary>以外部 RenderTarget Surface 初始化。</summary>
         /// <param name="d3d9RTSurface">外部持有的 A8R8G8B8 RenderTarget Surface</param>
@@ -117,7 +117,7 @@ namespace SpaceCG.Renderer
     }
 
     /// <summary>PNG 字节流渲染器：把内存中的 PNG 解码为 A8R8G8B8 纹理后 StretchRectangle 到 RenderTarget。</summary>
-    public sealed class PngRenderer : D3D9RendererBase
+    public sealed class PngRenderer : D3D9Renderer
     {
         private Surface _offscreenSurface;
         /// <summary>以外部 RenderTarget Surface 初始化。</summary>
