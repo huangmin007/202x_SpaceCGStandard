@@ -13,7 +13,7 @@ using SharpDX.Direct3D;
 using SharpDX.Direct3D11;
 using SharpDX.Win32;
 using System.Text;
-using SpaceCG.Renderer;
+using System.Runtime.InteropServices;
 
 namespace SpaceCG.Extensions
 {
@@ -306,6 +306,9 @@ namespace SpaceCG.Extensions
         }
         #endregion
 
+        [DllImport("ole32.dll")]
+        public static extern int PropVariantClear(ref Variant pv);
+
         /// <summary>从打开后的 MediaEngineEx 获取流属性的值。</summary>
         /// <typeparam name="T"></typeparam>
         /// <param name="engine"></param>
@@ -321,22 +324,69 @@ namespace SpaceCG.Extensions
             try
             {
                 engine.GetStreamAttribute(streamIndex, attribute, out Variant variant);
-                if (variant.Value == null) return false;
 
-                if (variant.Value is T v)
+                try
                 {
-                    value = v;
-                    return true;
+                    if (variant.Value == null) return false;
+                    if (variant.Value is T v)
+                    {
+                        value = v;
+                        return true;
+                    }
+                    return false;
                 }
-                return false;
+                finally
+                {
+                    PropVariantClear(ref variant);   // 释放 COM 分配的 LPCLSID
+                }
             }
             catch (SharpDXException ex)
             {
-                Trace.TraceWarning($"TryGetStreamAttributeValue Exception: {ex.Message}");
+                Trace.TraceWarning($"{nameof(TryGetStreamAttributeValue)} StreamIndex:({streamIndex}) Atttibute:({attribute}) Exception: {ex.Message}");
                 return false;
             }
         }
 
+        /// <summary>
+        /// 读取 <see cref="VariantElementType.Clsid"/> 类标识符（class ID），型流属性（如 MajorType / Subtype）。
+        /// </summary>
+        public static bool TryGetStreamAttributeClsid<T>(this MediaEngineEx engine, int streamIndex, Guid attribute, out T clsid)
+        {
+            clsid = default;
+            if (engine == null || engine.IsDisposed) return false;
+
+            try
+            {
+                engine.GetStreamAttribute(streamIndex, attribute, out Variant variant);
+                try
+                {
+                    var handle = GCHandle.Alloc(variant, GCHandleType.Pinned);   // Variant 是 blittable 结构
+                    try
+                    {
+                        IntPtr ptr = handle.AddrOfPinnedObject();
+                        if (Marshal.ReadInt16(ptr) != (int)VariantElementType.Clsid) return false;   /*VT_CLSID*/
+
+                        IntPtr lpClsid = Marshal.ReadIntPtr(ptr, 8);     // PROPVARIANT union 起始，x86/x64 同偏移
+                        if (lpClsid == IntPtr.Zero) return false;
+
+                        clsid = (T)Marshal.PtrToStructure(lpClsid, typeof(T));
+                        return true;
+                    }
+                    finally
+                    {
+                        handle.Free();
+                    }
+                }
+                finally
+                {
+                    PropVariantClear(ref variant);   // 释放 COM 分配的 LPCLSID
+                }
+            }
+            catch (SharpDXException)
+            {
+                return false; // MF_E_ATTRIBUTENOTFOUND 等
+            }
+        }
 
         public static string GetGuidFourCC(this Guid guid)
         {

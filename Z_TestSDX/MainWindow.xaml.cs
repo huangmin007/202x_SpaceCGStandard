@@ -158,7 +158,7 @@ namespace Z_TestSDX
             var endpoints = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
             foreach (var endpoint in endpoints)
             {
-                Trace.WriteLine(endpoint);
+                //Trace.WriteLine(endpoint);
             }
 
             meElement.MarkerTimes.AddRange(new double[] { 2.0, 4.5, 5.5 });

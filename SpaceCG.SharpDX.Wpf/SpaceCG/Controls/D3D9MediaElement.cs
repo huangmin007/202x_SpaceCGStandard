@@ -63,11 +63,17 @@ namespace SpaceCG.Controls
         /// <summary>当前 RenderTarget Surface；尚未创建或已释放时为 <c>null</c>。</summary>
         protected Surface D3D9RTSurface => _d3d9RTSurface;
         /// <summary>当前 RenderTarget 纹理使用的共享句柄，小于等于 0 时表示非共享纹理。</summary>
+        /// <remarks>小于 0 时，表示纹理未创建或已释放；等于 0 时，表示纹理为非共享纹理；大于 0 时，表示纹理为共享纹理。</remarks>
         protected long SharedHandle => _sharedHandle;
         /// <summary>D3D9 设备支持的最大纹理宽度。</summary>
         protected int MaxTextureWidth => _maxTextureWidth;
         /// <summary>D3D9 设备支持的最大纹理高度。</summary>
         protected int MaxTextureHeight => _maxTextureHeight;
+
+        /// <summary>D3D9 RenderTarget 纹理宽度。</summary>
+        protected int RenderTargetWidth => _dirtyRect.Width;
+        /// <summary>D3D9 RenderTarget 纹理高度。</summary>
+        protected int RenderTargetHeight => _dirtyRect.Height;
         #endregion
 
         static D3D9MediaElement()
@@ -78,10 +84,6 @@ namespace SpaceCG.Controls
                 var adapterIdentifier = _direct3DEx.GetAdapterIdentifier(i);
                 Trace.TraceInformation($"Adapter({i}) DeviceName:{adapterIdentifier.DeviceName} DeviceId:{adapterIdentifier.DeviceId} VendorId:0x{adapterIdentifier.VendorId:X4} ");
             }
-
-            var audioDevices = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
-            foreach (var audioDevice in audioDevices)
-                Trace.TraceInformation($"{audioDevice}");
         }
 
         /// <summary>初始化 <see cref="D3D9MediaElement"/> 的新实例。</summary>
@@ -205,7 +207,10 @@ namespace SpaceCG.Controls
 
             _maxTextureWidth = 0;
             _maxTextureHeight = 0;
+            if (_d3d9DeviceEx == null) return;
+
             try { _d3d9DeviceEx?.Dispose(); } finally { _d3d9DeviceEx = null; }
+            Trace.TraceInformation($"{this.GetType().Name} {nameof(DisposeD3D9Device)}");
         }
         /// <summary>创建 D3D9 RenderTarget 纹理及对应 Surface。</summary>
         /// <param name="width">纹理宽度（像素）。</param>
@@ -221,8 +226,7 @@ namespace SpaceCG.Controls
 
             if (_d3d9RTSurface != null && !_d3d9RTSurface.IsDisposed)
             {
-                var description = _d3d9RTSurface.Description;
-                if (description.Width == width && description.Height == height && _sharedHandle <= 0) return;
+                if (RenderTargetWidth == width && RenderTargetHeight == height && _sharedHandle <= 0) return;
             }
 
             DisposeD3D9Texture();
@@ -231,6 +235,8 @@ namespace SpaceCG.Controls
             _d3d9RTSurface = _d3d9RTTexture.GetSurfaceLevel(0);
 
             SetBackBuffer(_d3d9RTSurface.NativePointer);
+
+            _sharedHandle = 0;
             _dirtyRect = new Int32Rect(0, 0, width, height);
 
             Trace.TraceInformation($"{this.GetType().Name} {nameof(CreateD3D9Texture)} TextureSize:{width}x{height}");
@@ -252,8 +258,7 @@ namespace SpaceCG.Controls
 
             if (_d3d9RTSurface != null && !_d3d9RTSurface.IsDisposed)
             {
-                var description = _d3d9RTSurface.Description;
-                if (description.Width == width && description.Height == height && _sharedHandle == sharedHandle.ToInt64()) return;
+                if (RenderTargetWidth == width && RenderTargetHeight == height && _sharedHandle == sharedHandle.ToInt64()) return;
             }
 
             DisposeD3D9Texture();
@@ -266,7 +271,7 @@ namespace SpaceCG.Controls
             _sharedHandle = sharedHandle.ToInt64();
             _dirtyRect = new Int32Rect(0, 0, width, height);
 
-            Trace.TraceInformation($"{this.GetType().Name} {nameof(CreateD3D9Texture)} SharedHandle TextureSize:{width}x{height}");
+            Trace.TraceInformation($"{this.GetType().Name} {nameof(CreateD3D9Texture)} SharedHandle:0x{_sharedHandle:X8} TextureSize:{width}x{height}");
         }
         /// <summary>释放 D3D9 RenderTarget 纹理。</summary>
         /// <remarks>不主动 SetBackBuffer(IntPtr.Zero)，以保留旧画面直到新纹理绑定完成。</remarks>
@@ -274,9 +279,11 @@ namespace SpaceCG.Controls
         {
             _dirtyRect = Int32Rect.Empty;
             _sharedHandle = long.MinValue;
+            if (_d3d9RTTexture == null && _d3d9RTSurface == null) return;
 
             try { _d3d9RTSurface?.Dispose(); } finally { _d3d9RTSurface = null; }
             try { _d3d9RTTexture?.Dispose(); } finally { _d3d9RTTexture = null; }
+            Trace.TraceInformation($"{this.GetType().Name} {nameof(DisposeD3D9Texture)}");
         }
         #endregion
 
@@ -293,25 +300,18 @@ namespace SpaceCG.Controls
             var d3d9Device = _d3d9DeviceEx;
             if (d3d9Device == null || d3d9Device.IsDisposed)
                 throw new InvalidOperationException($"操作错误，请先创建 D3D9.Device 对象。");
-
-            int textureWidth = 0, textureHeight = 0;
-            if (_d3d9RTSurface != null && !_d3d9RTSurface.IsDisposed)
-            {
-                var description = _d3d9RTSurface.Description;
-                textureWidth = description.Width;
-                textureHeight = description.Height;
-            }
+            
             if (width < 1)
             {
-                width = textureWidth < 1 ? 1024 : textureWidth;
+                width = RenderTargetWidth < 1 ? 1024 : RenderTargetWidth;
             }
             if (height < 1)
             {
-                height = textureHeight < 1 ? 1024 : textureHeight;
+                height = RenderTargetHeight < 1 ? 1024 : RenderTargetHeight;
             }
 
             // 尺寸不一致时就需要重新创建纹理，不关心是否是 sharedHandle 创建的纹理
-            if (width != textureWidth || height != textureHeight)
+            if (width != RenderTargetWidth || height != RenderTargetHeight)
             {
                 CreateD3D9Texture(width, height);
             }
@@ -342,16 +342,9 @@ namespace SpaceCG.Controls
             var height = bitmapSource.PixelHeight;
             if (width < 1 || height < 1 || width > _maxTextureWidth || height > _maxTextureHeight)
                 throw new ArgumentOutOfRangeException(nameof(bitmapSource), $"图像源尺寸超出纹理渲染的尺寸 {_maxTextureWidth}x{_maxTextureHeight}");
-
-            int textureWidth = 0, textureHeight = 0;
-            if (_d3d9RTSurface != null && !_d3d9RTSurface.IsDisposed)
-            {
-                var description = _d3d9RTSurface.Description;
-                textureWidth = description.Width;
-                textureHeight = description.Height;
-            }
+            
             // 尺寸不一致时就需要重新创建纹理，不关心是否是 sharedHandle 创建的纹理
-            if (width != textureWidth || height != textureHeight)
+            if (width != RenderTargetWidth || height != RenderTargetHeight)
             {
                 CreateD3D9Texture(width, height);
             }
@@ -393,9 +386,8 @@ namespace SpaceCG.Controls
             if (d3dDevice == null || d3dDevice.IsDisposed) return null;
             if (d3d9RTSurface == null || d3d9RTSurface.IsDisposed) return null;
 
-            var description = d3d9RTSurface.Description;
-            var width = description.Width;
-            var height = description.Height;
+            var width = RenderTargetWidth;
+            var height = RenderTargetHeight;
             if (width < 1 || height < 1) return null;
 
             using (var offscreenSurface = Surface.CreateOffscreenPlainEx(d3dDevice, width, height, Format.A8R8G8B8, Pool.SystemMemory, Usage.None))
@@ -435,9 +427,8 @@ namespace SpaceCG.Controls
             if (d3dDevice == null || d3dDevice.IsDisposed) return false;
             if (d3d9RTSurface == null || d3d9RTSurface.IsDisposed) return false;
 
-            var description = d3d9RTSurface.Description;
-            var width = description.Width;
-            var height = description.Height;
+            var width = RenderTargetWidth;
+            var height = RenderTargetHeight;
             if (width < 1 || height < 1) return false;
 
             var imageFormat = ImageFileFormat.Png;
@@ -915,6 +906,10 @@ namespace SpaceCG.Controls
             {
                 AppDomain.CurrentDomain.ProcessExit += (s, e) => { MediaManager.Shutdown(); };
             }
+
+            var audioDevices = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
+            for (var i = 0; i < audioDevices.Count; i++)
+                Trace.TraceInformation($"AudioDevice({i}) {audioDevices[i]}");
         }
 
         /// <summary>将所有只读依赖属性状态重置为默认状态。</summary>

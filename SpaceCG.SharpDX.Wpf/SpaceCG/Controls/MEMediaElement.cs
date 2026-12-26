@@ -130,7 +130,8 @@ namespace SpaceCG.Controls
         {
             var element = (MEMediaElement)d;
             if (element.Duration <= TimeSpan.Zero) return;
-            if (element.ErrorCode == MediaEngineErr.Decode || element.ErrorCode == MediaEngineErr.SourceNotSupported) return;
+            if (element.ErrorCode == MediaEngineErr.Decode) return;
+            if (element.ErrorCode == MediaEngineErr.SourceNotSupported) return;
 
             var engine = element._mediaEngineEx;
             if (engine == null || engine.IsDisposed) return;
@@ -226,13 +227,14 @@ namespace SpaceCG.Controls
                     _mediaEngineEx = mediaEngine.QueryInterface<MediaEngineEx>();
                 }
             }
-            Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Device)} Adapter={adapterIndex} LUID=0x{adapterLuid:X8} MaxTextureSize:{MaxTextureWidth}x{MaxTextureHeight}");
+            Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Device)} Adapter={adapterIndex}, LUID=0x{adapterLuid:X8}, MaxTextureSize:{MaxTextureWidth}x{MaxTextureHeight}");
         }
         /// <summary>释放纹理、MediaEngine、DXGI 管理器以及 D3D 设备。</summary>
         private void DisposeD3D11Device()
         {
             DisposeD3D9Device();
             DisposeD3D11Texture();
+            if (_dxgiManager == null && _d3d11Device == null && _mediaEngineEx == null) return;
 
             try { _mediaEngineEx?.Shutdown(); } catch { }
             try { _mediaEngineEx?.Dispose(); } finally { _mediaEngineEx = null; }
@@ -251,11 +253,16 @@ namespace SpaceCG.Controls
             if (width < 1 || height < 1 || width > MaxTextureWidth || height > MaxTextureHeight)
                 throw new ArgumentOutOfRangeException("size", $"超出最大纹理尺寸 {MaxTextureWidth}x{MaxTextureHeight} 范围");
 
+            int textureWidth = 0, textureHeight = 0;
+            int rtWidth = RenderTargetWidth, rtHeight = RenderTargetHeight;            
             if (_d3d11SharedTexture != null && !_d3d11SharedTexture.IsDisposed)
             {
                 var description = _d3d11SharedTexture.Description;
-                if (description.Width == width && description.Height == height) return;                
+                textureWidth = description.Width;
+                textureHeight = description.Height;             
             }
+            if (textureWidth == width && rtWidth == width &&
+                textureHeight == height && rtHeight == height && SharedHandle > 0) return;
 
             DisposeD3D11Texture();
 
@@ -273,21 +280,25 @@ namespace SpaceCG.Controls
                 OptionFlags = D3D11.ResourceOptionFlags.Shared,
                 SampleDescription = new SharpDX.DXGI.SampleDescription(1, 0),
             };
-
             _d3d11SharedTexture = new D3D11.Texture2D(_d3d11Device, desc);
             _dxgiSurface = _d3d11SharedTexture.QueryInterface<SharpDX.DXGI.Surface>();
+
+            IntPtr sharedHandle = IntPtr.Zero;
             using (var dxgiResource = _d3d11SharedTexture.QueryInterface<SharpDX.DXGI.Resource>())
             {
-                // 创建 D3D9 RenderTarget 纹理
-                var sharedHandle = dxgiResource.SharedHandle;
-                CreateD3D9Texture(width, height, ref sharedHandle);
+                sharedHandle = dxgiResource.SharedHandle;
             }
-            Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Texture)} TextureSize:{width}x{height}");
+            Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Texture)} SharedHanlde:0x{sharedHandle.ToInt64():X8} TextureSize:{width}x{height}");
+
+            // 创建 D3D9 RenderTarget 纹理
+            CreateD3D9Texture(width, height, ref sharedHandle);            
         }
         /// <summary>释放 D3D11 共享纹理、DXGI Surface 和 D3D9 RenderTarget 纹理。</summary>
         private void DisposeD3D11Texture()
         {
             DisposeD3D9Texture();
+            if (_dxgiSurface == null && _d3d11SharedTexture == null) return;
+
             try { _dxgiSurface?.Dispose(); } finally { _dxgiSurface = null; }
             try { _d3d11SharedTexture?.Dispose(); } finally { _d3d11SharedTexture = null; }
             Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(DisposeD3D11Texture)}");
@@ -462,7 +473,7 @@ namespace SpaceCG.Controls
                         bitmapFrame.Freeze();
 
                         ResetMediaState();
-                        DisposeD3D11Texture();
+                        //DisposeD3D11Texture();
                         
                         PixelWidth = bitmapFrame.PixelWidth;
                         PixelHeight = bitmapFrame.PixelHeight;
@@ -545,7 +556,9 @@ namespace SpaceCG.Controls
                     continue;
                 }
 
-                if (hasVideo)
+                if (!engine.TryGetStreamAttributeClsid(i, MediaTypeAttributeKeys.MajorType.Guid, out Guid major)) continue;
+
+                if (major == MediaTypeGuids.Video) //(hasVideo)
                 {
                     if (engine.TryGetStreamAttributeValue(i, MediaTypeAttributeKeys.FrameRate.Guid, out ulong frameRate))
                     {
@@ -558,7 +571,7 @@ namespace SpaceCG.Controls
                         VideoBitrate = (int)avgBitrate;
                     }
                 }
-                if (hasAudio)
+                if (major == MediaTypeGuids.Audio)//(hasAudio)
                 {
                     if (engine.TryGetStreamAttributeValue(i, MediaTypeAttributeKeys.AudioNumChannels.Guid, out uint audioNumChannels))
                     {
@@ -576,7 +589,8 @@ namespace SpaceCG.Controls
             }
 
             // 检查是否启动渲染线程
-            if (AutoPlay && hasVideo) StartRenderThread();
+            if (hasVideo) StartRenderThread(); // Opened 情况下可以 Seek
+            //if (AutoPlay && hasVideo) StartRenderThread();
         }
         /// <summary>MediaEngine 回调入口。</summary>
         /// <remarks>
@@ -715,17 +729,19 @@ namespace SpaceCG.Controls
                 dstRawRect = new RawRectangle(0, 0, width, height);
 
                 var dxgiSurface = _dxgiSurface;
+                var surfaceSurface = D3D9RTSurface;
                 // 纹理未创建，则直接创建。注意：这里需要同步创建，在执行渲染
-                if (dxgiSurface == null || dxgiSurface.IsDisposed)
+                if (dxgiSurface == null || surfaceSurface == null || dxgiSurface.IsDisposed || surfaceSurface.IsDisposed)
                 {
                     this.Dispatcher.Invoke(() => CreateD3D11Texture(width, height));
                 }
                 else
                 {
                     // 检查与纹理的尺寸是否一致，不一致就重新创建
-                    var surfaceWidth = dxgiSurface.Description.Width;
-                    var surfaceHeight = dxgiSurface.Description.Height;
-                    if (width != surfaceWidth || height != surfaceHeight)
+                    var dgxiDes = dxgiSurface.Description;
+                    int dxgiWidth = dgxiDes.Width, dxgiHeight = dgxiDes.Height;
+                    int rtWidth = RenderTargetWidth, rtHeight = RenderTargetWidth;
+                    if (dxgiWidth != width || dxgiHeight != height || rtWidth != width || rtHeight != height || SharedHandle <= 0)
                     {
                         this.Dispatcher.Invoke(() => CreateD3D11Texture(width, height));
                     }
