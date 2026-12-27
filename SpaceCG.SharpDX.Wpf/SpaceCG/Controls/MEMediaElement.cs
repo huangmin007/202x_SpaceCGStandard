@@ -568,7 +568,7 @@ namespace SpaceCG.Controls
                     }
                     if (engine.TryGetStreamAttributeValue(i, MediaTypeAttributeKeys.AvgBitrate.Guid, out uint avgBitrate))
                     {
-                        VideoBitrate = (int)avgBitrate;
+                        VideoAvgBitrate = (int)avgBitrate;
                     }
                 }
                 if (major == MediaTypeGuids.Audio)//(hasAudio)
@@ -1000,15 +1000,15 @@ namespace SpaceCG.Controls
         }
         /// <summary>尝试获取 MediaEngine 播放统计信息。</summary>
         /// <param name="statisticId">要查询的统计项。</param>
-        /// <param name="statistic">查询成功后返回的 Variant 值。</param>
+        /// <param name="value">查询成功后返回的统计值。</param>
         /// <returns>查询成功返回 <c>true</c>；媒体引擎不可用或查询失败返回 <c>false</c>。</returns>
         /// <remarks>
         /// <para>结果类型随 <paramref name="statisticId"/> 不同而变化。</para>
         /// <para>返回的 <see cref="SharpDX.Win32.Variant"/> 对应底层 PROPVARIANT。若统计项返回字符串、数组或 COM 对象等非标量类型，调用方应在读取后按 PROPVARIANT 规则清理。</para>
         /// </remarks>
-        public bool TryGetStatistics(MediaEngineStatistic statisticId, out Variant statistic)
+        public bool TryGetStatistics<T>(MediaEngineStatistic statisticId, out T value)
         {
-            statistic = default;
+            value = default;
             if (ErrorCode == MediaEngineErr.Decode || ErrorCode == MediaEngineErr.SourceNotSupported) return false;
 
             var mediaEngine = _mediaEngineEx;
@@ -1016,8 +1016,21 @@ namespace SpaceCG.Controls
 
             try
             {
-                mediaEngine.GetStatistics(statisticId, out statistic);
-                return true;
+                mediaEngine.GetStatistics(statisticId, out Variant statistic);
+                try
+                {
+                    if (statistic.Value == null) return false;
+                    if (statistic.Value is T v)
+                    {
+                        value = v;
+                        return true;
+                    }
+                    return false;
+                }
+                finally
+                {
+                    MFExtensions.PropVariantClear(ref statistic);
+                }
             }
             catch (Exception ex)
             {

@@ -14,6 +14,7 @@ using SharpDX.Direct3D11;
 using SharpDX.Win32;
 using System.Text;
 using System.Runtime.InteropServices;
+using SpaceCG.Renderer;
 
 namespace SpaceCG.Extensions
 {
@@ -394,45 +395,6 @@ namespace SpaceCG.Extensions
             return Encoding.UTF8.GetString(byteArray, 0, 4);
         }
 
-        public static Guid GetVideoFormat(string url)
-        {
-            using (var resolver = new SourceResolver())
-            {
-                using (var obj = resolver.CreateObjectFromURL(url, SourceResolverFlags.MediaSource))
-                {
-                    var source = obj as MediaSource;
-                    if (source == null) throw new InvalidOperationException("SourceResolver 未返回 MediaSource");
-
-                    source.CreatePresentationDescriptor(out var pd);
-                    using(pd)
-                    {
-                        for (int i = 0; i < pd.StreamDescriptorCount; i++)
-                        {
-                            pd.GetStreamDescriptorByIndex(i, out _, out var sd);
-                            using (sd)
-                            {
-                                var handler = sd.MediaTypeHandler;
-                                using (var mt = handler.GetMediaTypeByIndex(0)) // native type，未协商
-                                {
-                                    var major = mt.Get<Guid>(MediaTypeAttributeKeys.MajorType);
-                                    var sub = mt.Get<Guid>(MediaTypeAttributeKeys.Subtype);
-                                    
-                                    if (major == MediaTypeGuids.Video)
-                                    {
-                                    }
-                                    else if (major == MediaTypeGuids.Audio)
-                                    {
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                return VideoFormatGuids.H264;
-            }
-        }
-
         #region String Extensions
         /// <summary>
         /// 判断文件名或路径的扩展名是否属于常见视频格式。
@@ -687,5 +649,40 @@ namespace SpaceCG.Extensions
     public static class BitmapSourceExtensions
     {
         
+    }
+
+    public static class D3D9RendererExtensions
+    {
+        public static void Render(this D3D9Renderer d3d9Renderer, Sample sample)
+        {
+            using (var mediaBuffer = sample.ConvertToContiguousBuffer())
+            {
+                var bufferPtr = mediaBuffer.Lock(out var maxLength, out var currentLength);
+                try
+                {
+                    d3d9Renderer.Render(new IntPtr[] { bufferPtr }, new int[] { currentLength });
+                }
+                finally
+                {
+                    mediaBuffer.Unlock();
+                }
+            }
+        }
+
+        public static void Render(this D3D9Renderer d3d9Renderer, Sample sample, int stride)
+        {
+            using (var mediaBuffer = sample.ConvertToContiguousBuffer())
+            {
+                var bufferPtr = mediaBuffer.Lock(out var maxLength, out var currentLength);
+                try
+                {
+                    d3d9Renderer.Render(new IntPtr[] { bufferPtr }, new int[] { stride });
+                }
+                finally
+                {
+                    mediaBuffer.Unlock();
+                }
+            }
+        }
     }
 }

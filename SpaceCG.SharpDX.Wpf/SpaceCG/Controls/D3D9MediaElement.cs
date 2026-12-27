@@ -8,6 +8,8 @@ using System.Windows.Media.Imaging;
 using System.Windows.Media;
 using SharpDX;
 using SharpDX.Direct3D9;
+using D3D9 = SharpDX.Direct3D9;
+using D3D11 = SharpDX.Direct3D11;
 using SharpDX.MediaFoundation;
 using SharpDX.Mathematics.Interop;
 using SpaceCG.Extensions;
@@ -74,6 +76,8 @@ namespace SpaceCG.Controls
         protected int RenderTargetWidth => _dirtyRect.Width;
         /// <summary>D3D9 RenderTarget 纹理高度。</summary>
         protected int RenderTargetHeight => _dirtyRect.Height;
+
+        protected Int32Rect DirtyRect => _dirtyRect;
         #endregion
 
         static D3D9MediaElement()
@@ -381,18 +385,18 @@ namespace SpaceCG.Controls
         /// <returns>捕获成功时返回冻结位图；无有效纹理或转换失败时返回 <c>null</c>。</returns>
         public BitmapSource CaptureCurrentFrame()
         {
-            var d3dDevice = _d3d9DeviceEx;
+            var d3d9Device = _d3d9DeviceEx;
             var d3d9RTSurface = _d3d9RTSurface;
-            if (d3dDevice == null || d3dDevice.IsDisposed) return null;
+            if (d3d9Device == null || d3d9Device.IsDisposed) return null;
             if (d3d9RTSurface == null || d3d9RTSurface.IsDisposed) return null;
 
             var width = RenderTargetWidth;
             var height = RenderTargetHeight;
             if (width < 1 || height < 1) return null;
 
-            using (var offscreenSurface = Surface.CreateOffscreenPlainEx(d3dDevice, width, height, Format.A8R8G8B8, Pool.SystemMemory, Usage.None))
+            using (var offscreenSurface = Surface.CreateOffscreenPlainEx(d3d9Device, width, height, Format.A8R8G8B8, Pool.SystemMemory, Usage.None))
             {
-                d3dDevice.GetRenderTargetData(d3d9RTSurface, offscreenSurface);   // RT → sysmem，同步等待
+                d3d9Device.GetRenderTargetData(d3d9RTSurface, offscreenSurface);   // RT → sysmem，同步等待
                 var lockRect = offscreenSurface.LockRectangle(LockFlags.ReadOnly);
                 try
                 {
@@ -422,9 +426,9 @@ namespace SpaceCG.Controls
             if (string.IsNullOrWhiteSpace(fileName))
                 throw new ArgumentNullException(nameof(fileName));
 
-            var d3dDevice = _d3d9DeviceEx;
+            var d3d9Device = _d3d9DeviceEx;
             var d3d9RTSurface = _d3d9RTSurface;
-            if (d3dDevice == null || d3dDevice.IsDisposed) return false;
+            if (d3d9Device == null || d3d9Device.IsDisposed) return false;
             if (d3d9RTSurface == null || d3d9RTSurface.IsDisposed) return false;
 
             var width = RenderTargetWidth;
@@ -442,11 +446,11 @@ namespace SpaceCG.Controls
                 imageFormat = fileExtension.Equals("jpeg", StringComparison.OrdinalIgnoreCase) ? ImageFileFormat.Jpg : ImageFileFormat.Png;
             }
 
-            using (var offscreenSurface = Surface.CreateOffscreenPlainEx(d3dDevice, width, height, Format.A8R8G8B8, Pool.SystemMemory, Usage.None))
+            using (var offscreenSurface = Surface.CreateOffscreenPlainEx(d3d9Device, width, height, Format.A8R8G8B8, Pool.SystemMemory, Usage.None))
             {
                 try
                 {
-                    d3dDevice.GetRenderTargetData(d3d9RTSurface, offscreenSurface);
+                    d3d9Device.GetRenderTargetData(d3d9RTSurface, offscreenSurface);
                     Surface.ToFile(offscreenSurface, fileName, imageFormat);
                     return true;
                 }
@@ -569,6 +573,16 @@ namespace SpaceCG.Controls
             return d3d9Device;
         }
         #endregion
+    }
+
+    public abstract class D3D11MediaElement : D3D9MediaElement
+    {
+        //private D3D11.Device _d3d11Device;
+
+        public D3D11MediaElement() 
+        { 
+
+        }
     }
 
     /// <summary>基于 Media Foundation 的媒体播放控件基类。</summary>
@@ -793,15 +807,15 @@ namespace SpaceCG.Controls
             get => (double)GetValue(FrameRateProperty);
             protected set => SetValue(FrameRatePropertyKey, value);
         }
-        private static readonly DependencyPropertyKey VideoBitratePropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoBitrate), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
-        /// <summary>标识 <see cref="VideoBitrate"/> 只读依赖属性。 </summary>
-        public static readonly DependencyProperty VideoBitrateProperty = VideoBitratePropertyKey.DependencyProperty;
+        private static readonly DependencyPropertyKey VideoAvgBitratePropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoAvgBitrate), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
+        /// <summary>标识 <see cref="VideoAvgBitrate"/> 只读依赖属性。 </summary>
+        public static readonly DependencyProperty VideoAvgBitrateProperty = VideoAvgBitratePropertyKey.DependencyProperty;
         /// <summary>获取当前视频流的平均码率(bit/s)。</summary>
         /// <remarks>无视频流或无法获取平均码时为 0。</remarks>
-        public int VideoBitrate
+        public int VideoAvgBitrate
         {
-            get => (int)GetValue(VideoBitrateProperty);
-            protected set => SetValue(VideoBitratePropertyKey, value);
+            get => (int)GetValue(VideoAvgBitrateProperty);
+            protected set => SetValue(VideoAvgBitratePropertyKey, value);
         }
 
         private static readonly DependencyPropertyKey AudioChannelsPropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioChannels), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
@@ -825,7 +839,7 @@ namespace SpaceCG.Controls
         private static readonly DependencyPropertyKey AudioSampleRatePropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioSampleRate), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
         /// <summary>标识 <see cref="AudioSampleRate"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty AudioSampleRateProperty = AudioSampleRatePropertyKey.DependencyProperty;
-        /// <summary>获取当前音频流的音频采样率，单位 Hz，无音频流时为 0。</summary>
+        /// <summary>获取当前音频流的音频采样率(AudioSamplesPerSecond)，单位 Hz，无音频流时为 0。</summary>
         public int AudioSampleRate
         {
             get => (int)GetValue(AudioSampleRateProperty);
@@ -890,7 +904,7 @@ namespace SpaceCG.Controls
             NumberOfStreamsPropertyKey, HasAudioPropertyKey, HasVideoPropertyKey,
             DurationPropertyKey, CurrentTimePropertyKey,
             CanSeekPropertyKey, CanPausePropertyKey, IsLiveSourcePropertyKey, HasSlowSeekPropertyKey,
-            FrameRatePropertyKey, PixelWidthPropertyKey, PixelHeightPropertyKey, VideoBitratePropertyKey,
+            FrameRatePropertyKey, PixelWidthPropertyKey, PixelHeightPropertyKey, VideoAvgBitratePropertyKey,
             AudioChannelsPropertyKey, AudioSampleRatePropertyKey, AudioBitsPerSamplePropertyKey,
             ErrorCodePropertyKey,
         };

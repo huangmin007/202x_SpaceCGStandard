@@ -1,11 +1,8 @@
 ﻿using System;
 using System.Windows.Media.Imaging;
-using System.Windows.Media;
-using System.Windows.Media.Media3D;
 using SharpDX;
 using SharpDX.Direct3D9;
 using System.Windows;
-using System.IO;
 
 namespace SpaceCG.Renderer
 {
@@ -82,6 +79,8 @@ namespace SpaceCG.Renderer
         {
             if (_disposed) return;
             _disposed = true;
+
+            D3D9Device?.Dispose();
 
             D3D9Device = null;
             D3D9RTSurface = null;
