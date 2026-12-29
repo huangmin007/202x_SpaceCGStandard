@@ -1,3 +1,29 @@
+// ============================================================================
+// MediaSession 最小示例：音视频同步播放
+//
+// 流程（6 步）：
+//   1. MediaManager.Startup      —— 初始化 MF
+//   2. SourceResolver → MediaSource —— 打开本地媒体文件（MediaSource 只负责解封装）
+//   3. 读 PresentationDescriptor —— 枚举流，读流信息（视频帧率/尺寸、音频采样率/声道）
+//   4. 建 Topology              —— 每条选中的流：SourceNode + OutputNode
+//                                  音频输出：MediaFactory.CreateAudioRendererActivate()（SAR，直接出声）
+//                                  视频输出：SampleGrabberSinkActivate（先转 YUY2 系统内存，再由回调收帧）
+//                                  中间的 H264/AAC 解码器、YUY2 颜色转换器由拓扑加载器自动插入
+//   5. session.SetTopology + Start —— 启动会话；Start 必须紧跟 SetTopology
+//   6. Stop → Close → 等 SessionClosed → 释放回调 → Shutdown → Dispose（顺序不能乱，否则退出时崩溃）
+//
+// 音视频同步是怎么来的（本示例的重点）：
+//   MediaSession 自带一个 PresentationClock（session.Clock）。
+//   - 音频流交给 SAR：SAR 直接按这个时钟的时间戳把 PCM 写声卡，时钟就是音频时间轴；
+//   - 视频流交给 SampleGrabberSink：它也是"时钟驱动的 sink"，样本只有到自己的 PTS 时刻
+//     才会被 Present 给 OnProcessSample 回调（不是解码完就回调）；
+//   - 所以视频回调里读到的时间点与 session.Clock 的当前时间基本一致（偏差在一帧内），
+//     即音画同步。无音频时由系统时钟作为时间源。
+//   本示例在每帧回调里记 (样本 PTS - 当前时钟)，播放完打印统计。
+//
+// 运行：MediaSessionMini.exe [视频路径]    默认 D:\Videos\TestVideo\01.mp4（有声有画）
+// ============================================================================
+
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -9,56 +35,85 @@ using SharpDX.Mathematics.Interop;
 using SharpDX.MediaFoundation;
 using SharpDX.Win32;
 
-// SharpDX 4.2.0 把部分 IMF* 方法编译成 assembly(internal)，这里只补这几个入口
+// SharpDX 4.2 只把 MFCreateSampleGrabberSinkActivate 这个封装做成了 internal，
+// 模板里没有别的公开路径创建 SampleGrabberSinkActivate，所以全文件只保留这一处反射。
+// （GetMediaTypeByIndex / TopologyNode.Object / MediaEvent.Status 都是公开 API，不需要反射）
 internal static class MfInternal
 {
     private const BindingFlags Flags = BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.Static;
 
-    private static MethodInfo Find(Type type, string name, int argc)
-    {
-        foreach (MethodInfo m in type.GetMethods(Flags))
-            if (m.Name == name && m.GetParameters().Length == argc) return m;
-        throw new MissingMethodException(type.FullName, name);
-    }
-
-    private static object Call(Type type, string name, object target, object[] args)
-    {
-        try { return Find(type, name, args.Length).Invoke(target, args); }
-        catch (TargetInvocationException e) { if (e.InnerException != null) throw e.InnerException; throw; }
-    }
-
     public static void CreateGrabber(MediaType type, SampleGrabberSinkCallback callback, out Activate activate)
     {
+        MethodInfo m = null;
+        foreach (MethodInfo candidate in typeof(MediaFactory).GetMethods(Flags))
+        {
+            if (candidate.Name == "CreateSampleGrabberSinkActivate" && candidate.GetParameters().Length == 3)
+            {
+                m = candidate;
+                break;
+            }
+        }
+        if (m == null) throw new MissingMethodException(typeof(MediaFactory).FullName, "CreateSampleGrabberSinkActivate");
+
         object[] args = { type, callback, null };
-        Call(typeof(MediaFactory), "CreateSampleGrabberSinkActivate", null, args);
+        try { m.Invoke(null, args); }
+        catch (TargetInvocationException e) { if (e.InnerException != null) throw e.InnerException; throw; }
         activate = (Activate)args[2];
     }
 
-    public static void SetObject(TopologyNode node, IUnknown obj)
+
+    [DllImport("mf.dll", CallingConvention = CallingConvention.StdCall, EntryPoint = "MFCreateSampleGrabberSinkActivate")]
+    private unsafe static extern int MFCreateSampleGrabberSinkActivate_(void* param0, void* param1, void* param2);
+
+    internal unsafe static void CreateSampleGrabberSinkActivate(MediaType iMFMediaTypeRef, SampleGrabberSinkCallback iMFSampleGrabberSinkCallbackRef, out Activate iActivateOut)
     {
-        Call(typeof(TopologyNode), "SetObject", node, new object[] { obj });
+        _ = IntPtr.Zero;
+        IntPtr zero = IntPtr.Zero;
+        IntPtr zero2 = IntPtr.Zero;
+        IntPtr intPtr = CppObject.ToCallbackPtr<MediaType>(iMFMediaTypeRef);
+        Result result = MFCreateSampleGrabberSinkActivate_(param1: (void*)CppObject.ToCallbackPtr<SampleGrabberSinkCallback>(iMFSampleGrabberSinkCallbackRef), param0: (void*)intPtr, param2: &zero2);
+        if (zero2 != IntPtr.Zero)
+        {
+            iActivateOut = new Activate(zero2);
+        }
+        else
+        {
+            iActivateOut = null;
+        }
+
+        result.CheckError();
     }
 
-    public static MediaType GetCurrentMediaType(MediaTypeHandler handler)
-    {
-        object[] args = { null };
-        Call(typeof(MediaTypeHandler), "GetCurrentMediaType", handler, args);
-        return (MediaType)args[0];
-    }
-
-    public static Result GetStatus(MediaEvent evt)
-    {
-        return (Result)Call(typeof(MediaEvent), "GetStatus", evt, new object[0]);
-    }
 }
 
-internal sealed class MediaSessionPlayer : IDisposable
+/// <summary>视频帧回调：SampleGrabberSink 在样本 PTS 到点时被调用（MF 工作线程），sampleBuffer 仅回调期间有效。</summary>
+internal sealed class GrabberCallback : CallbackBase, SampleGrabberSinkCallback
 {
-    private readonly Action<IntPtr, int, long, int, long> _onVideoFrame;
+    private readonly MiniPlayer _owner;
+    public GrabberCallback(MiniPlayer owner) { _owner = owner; }
+
+    public void OnProcessSample(Guid majorMediaType, int sampleFlags, long sampleTime, long sampleDuration, IntPtr sampleBuffer, int sampleSize)
+    {
+        _owner.OnVideoSample(sampleTime, sampleSize, sampleFlags, sampleDuration);
+    }
+
+    // 下面这些由 sink 的时钟通知触发，本示例不用，留空实现即可
+    public void OnSetPresentationClock(PresentationClock presentationClockRef) { }
+    public void OnShutdown() { }
+    public void OnClockStart(long hnsSystemTime, long llClockStartOffset) { }
+    public void OnClockStop(long hnsSystemTime) { }
+    public void OnClockPause(long hnsSystemTime) { }
+    public void OnClockRestart(long hnsSystemTime) { }
+    public void OnClockSetRate(long hnsSystemTime, float flRate) { }
+}
+
+
+
+internal sealed class MiniPlayer : IDisposable
+{
     private readonly ManualResetEvent _ended = new ManualResetEvent(false);
     private readonly ManualResetEvent _closed = new ManualResetEvent(false);
     private readonly List<object> _keepAlive = new List<object>();
-    private readonly bool _passthrough;
 
     private MediaSession _session;
     private MediaSessionCallback _sessionCallback;
@@ -67,43 +122,41 @@ internal sealed class MediaSessionPlayer : IDisposable
     private Topology _topology;
     private Clock _clock;
     private bool _disposed;
-    private volatile bool _loop;
 
+    // ---- 视频同步统计（OnVideoSample 在 MF 线程，用 Interlocked 访问） ----
     private long _videoFrames;
-    private long _firstVideoSize;
-    private long _firstVideoTime = -1;
-    private long _lastClockTime;
-    private long _lastVideoTime;
-    private long _endedCount;
-
-    public event Action<string> Log;
+    private long _firstVideoPts = -1;
+    private long _lastVideoPts;
+    private long _driftSum;      // Σ(样本 PTS - 回调时刻的演示时钟)，单位 100ns
+    private long _driftAbsMax;   // 最大偏差绝对值，单位 100ns
+    private long _sampleSize;
 
     public ManualResetEvent Ended { get { return _ended; } }
+    public long DurationTicks { get; private set; }
     public long VideoFrames { get { return Interlocked.Read(ref _videoFrames); } }
-    public long FirstVideoSize { get { return Interlocked.Read(ref _firstVideoSize); } }
-    public long FirstVideoTime { get { return Interlocked.Read(ref _firstVideoTime); } }
-    public long LastClockTime { get { return Interlocked.Read(ref _lastClockTime); } }
-    public long LastVideoTime { get { return Interlocked.Read(ref _lastVideoTime); } }
-    public int EndedCount { get { return (int)Interlocked.Read(ref _endedCount); } }
-    public long Duration { get; private set; }
-    public bool Loop { get { return _loop; } set { _loop = value; } }
+    public long FirstVideoPts { get { return Interlocked.Read(ref _firstVideoPts); } }
+    public long LastVideoPts { get { return Interlocked.Read(ref _lastVideoPts); } }
 
-    // 会话表现时钟，100ns；音频由 MF 自带 SAR 驱动
-    public long CurrentTime
+    /// <summary>演示时钟当前时间（秒）——音频由 SAR 按它播放，视频 sink 由它调度。</summary>
+    public double ClockSeconds
     {
         get
         {
-            if (_clock == null) return 0;
-            try { long t, sys; _clock.GetCorrelatedTime(0, out t, out sys); return t; }
-            catch (SharpDXException) { return 0; }
+            long t, sys;
+            try { _clock.GetCorrelatedTime(0, out t, out sys); return t / 1e7; }
+            catch { return 0; }
         }
     }
 
-    public MediaSessionPlayer(string path, Action<IntPtr, int, long, int, long> onVideoFrame, Action<string> log, bool passthrough)
+    public double DriftAvgMs
     {
-        _onVideoFrame = onVideoFrame;
-        _passthrough = passthrough;
-        Log += log;
+        get { long n = VideoFrames; return n > 0 ? Interlocked.Read(ref _driftSum) / 1e4 / n : 0; }
+    }
+
+    public double DriftMaxAbsMs { get { return Interlocked.Read(ref _driftAbsMax) / 1e4; } }
+
+    public MiniPlayer(string path)
+    {
         MediaManager.Startup();
         try { Build(path); }
         catch { Dispose(); throw; }
@@ -111,10 +164,12 @@ internal sealed class MediaSessionPlayer : IDisposable
 
     private void Build(string path)
     {
+        // 1) 会话 + 演示时钟（时钟由会话创建，音频/视频 sink 都挂到它上面）
         MediaFactory.CreateMediaSession(null, out _session);
         _clock = _session.Clock;
         _sessionCallback = new MediaSessionCallback(_session, OnSessionEvent);
 
+        // 2) SourceResolver：按 URL/路径创建 MediaSource（MP4/MOV 解封装器）
         using (var resolver = new SourceResolver())
         using (var obj = resolver.CreateObjectFromURL(path, SourceResolverFlags.MediaSource, out ObjectType type))
         {
@@ -124,11 +179,15 @@ internal sealed class MediaSessionPlayer : IDisposable
             _source = new MediaSource(ptr);
         }
 
+        // 3) 读流：PresentationDescriptor 是"有哪些流、哪些被选中"的清单
         _source.CreatePresentationDescriptor(out _pd);
-        try { Duration = _pd.Get(PresentationDescriptionAttributeKeys.Duration); }
-        catch (SharpDXException) { Duration = 0; }
+        try { DurationTicks = _pd.Get(PresentationDescriptionAttributeKeys.Duration); }
+        catch (SharpDXException) { DurationTicks = 0; }
+
+        // 4) 手工建拓扑：每路流一个 SourceStreamNode + 一个 OutputNode
         MediaFactory.CreateTopology(out _topology);
-        // 强制软件解码，SampleGrabberSink 才能拿到系统内存帧
+        // 教学示例强制软解：解码器输出直接转 YUY2 系统内存帧给 SampleGrabber。
+        // （硬解需要给 MediaSource 设 D3D11 设备管理器 + DXVAMode.Default，见 ms-media-engine 工程）
         _topology.Set(TopologyAttributeKeys.DXVAMode, (int)TopologyDxvaMode.None);
 
         int count = _pd.StreamDescriptorCount;
@@ -140,20 +199,27 @@ internal sealed class MediaSessionPlayer : IDisposable
 
             using (sd)
             using (var handler = sd.MediaTypeHandler)
-            using (var cur = MfInternal.GetCurrentMediaType(handler))
+            using (var cur = handler.GetMediaTypeByIndex(0))   // 公开 API；第 0 个即当前已选类型的 MediaType
             {
                 Guid major = cur.Get(MediaTypeAttributeKeys.MajorType);
                 Guid sub = cur.Get(MediaTypeAttributeKeys.Subtype);
-                Emit("stream[" + i + "] major=" + major.ToString("N").Substring(0, 8) + " sub=" + sub.ToString("N").Substring(0, 8));
+                Console.WriteLine("stream[" + i + "] " + MajorName(major) + " subtype=" + sub.ToString("N").Substring(0, 8));
                 if (major == MediaTypeGuids.Video)
+                {
+                    DumpVideoInfo(cur);
                     AddVideoBranch(sd, sub);
+                }
                 else if (major == MediaTypeGuids.Audio)
+                {
+                    DumpAudioInfo(cur);
                     AddAudioBranch(sd);
+                }
             }
         }
 
+        // 5) 提交拓扑并启动；SetTopology 后必须立刻 Start（延迟会 C00D9C41）
         _session.SetTopology(SessionSetTopologyFlags.None, _topology);
-        _session.Start(Guid.Empty, new Variant());
+        _session.Start(Guid.Empty, new Variant());   // VT_EMPTY = 从当前位置播放
     }
 
     private void AddVideoBranch(StreamDescriptor sd, Guid sourceSubtype)
@@ -161,19 +227,19 @@ internal sealed class MediaSessionPlayer : IDisposable
         using (var srcNode = CreateSourceNode(sd))
         using (var mt = new MediaType())
         {
+            // 只写"我要什么"：YUY2。拓扑加载器发现源是 H264 而 sink 要 YUY2 时，
+            // 会自动插入 H264 解码器 + YUY2 颜色转换器
             mt.Set(MediaTypeAttributeKeys.MajorType, MediaTypeGuids.Video);
-            mt.Set(MediaTypeAttributeKeys.Subtype, _passthrough ? sourceSubtype : VideoFormatGuids.YUY2);
+            mt.Set(MediaTypeAttributeKeys.Subtype, VideoFormatGuids.YUY2);
 
             var grabber = new GrabberCallback(this);
-            _keepAlive.Add(grabber);
+            _keepAlive.Add(grabber);            // 回调对象必须保活，否则 MF 拿到悬空接口
             Activate activate;
             MfInternal.CreateGrabber(mt, grabber, out activate);
             _keepAlive.Add(activate);
 
             using (var outNode = CreateOutputNode(activate))
             {
-                if (_passthrough)
-                    outNode.Set(TopologyNodeAttributeKeys.ConnectMethod, (int)ConnectMethod.Direct);
                 srcNode.ConnectOutput(0, outNode, 0);
                 _topology.AddNode(outNode);
             }
@@ -185,6 +251,7 @@ internal sealed class MediaSessionPlayer : IDisposable
     {
         using (var srcNode = CreateSourceNode(sd))
         {
+            // SAR（Streaming Audio Renderer）：MF 自带的音频输出节点，自己管理音频设备并按演示时钟出声
             Activate activate;
             MediaFactory.CreateAudioRendererActivate(out activate);
             _keepAlive.Add(activate);
@@ -212,45 +279,55 @@ internal sealed class MediaSessionPlayer : IDisposable
     {
         TopologyNode node;
         MediaFactory.CreateTopologyNode(TopologyType.OutputNode, out node);
-        MfInternal.SetObject(node, activate);
+        node.Object = activate;   // 输出节点绑定 sink（Activate：SAR 或 SampleGrabber），对应 IMFAttributes::SetUnknown(MF_TOPONODE_OBJECT)
         return node;
     }
 
-    // 暂停：会话和 SAR 一起停
-    public void Pause()
-    {
-        _session.Pause();
-    }
+    // ---- 播放控制：MediaSession 的暂停/恢复/seek 都是 Start/Pause 的变体 ----
 
-    // 恢复：VT_EMPTY 表示从当前位置继续；传 null 会 E_POINTER
-    public void Resume()
-    {
-        _session.Start(Guid.Empty, new Variant());
-    }
+    /// <summary>暂停：演示时钟与 SAR 一起停。</summary>
+    public void Pause() { _session.Pause(); }
 
-    // 跳转：100ns 位置（Start + VT_I8 即 MF 的 seek）
+    /// <summary>恢复：VT_EMPTY 表示从当前位置继续（传 null 会报 E_POINTER）。</summary>
+    public void Resume() { _session.Start(Guid.Empty, new Variant()); }
+
+    /// <summary>跳转：Start(..., VT_I8=100ns) 即 MF 的 seek。</summary>
     public void Seek(long time100ns)
-    {
-        _session.Start(Guid.Empty, TimeVariant(time100ns));
-    }
-
-    private static Variant TimeVariant(long time100ns)
     {
         var v = new Variant();
         v.Value = time100ns;
-        return v;
+        _session.Start(Guid.Empty, v);
     }
 
-    private void OnVideoSample(long sampleTime, int sampleSize, IntPtr data, int flags, long duration)
+    // ---- 视频回调：由 SampleGrabberSink 在样本到期时调用 ----
+
+    internal void OnVideoSample(long sampleTime, int sampleSize, int flags, long sampleDuration)
     {
-        if (Interlocked.CompareExchange(ref _firstVideoTime, sampleTime, -1) == -1)
-            Interlocked.Exchange(ref _firstVideoSize, sampleSize);
-        Interlocked.Exchange(ref _lastVideoTime, sampleTime);
+        Interlocked.CompareExchange(ref _firstVideoPts, sampleTime, -1);
+        Interlocked.Exchange(ref _lastVideoPts, sampleTime);
+        Interlocked.Exchange(ref _sampleSize, sampleSize);
         long n = Interlocked.Increment(ref _videoFrames);
-        if (n % 30 == 0) Interlocked.Exchange(ref _lastClockTime, CurrentTime);
-        if (_onVideoFrame != null)
-            _onVideoFrame(data, sampleSize, sampleTime, flags, duration);
+
+        // 与演示时钟比较：样本 PTS 应≈回调时刻的时钟（偏差 < 一帧间隔），这就是音画同步的直接证据。
+        // 第 1 帧是启动瞬态（解码器/音频流初始化），不计入稳态偏差统计。
+        long clockTime = 0, sysTime = 0;
+        try { _clock.GetCorrelatedTime(0, out clockTime, out sysTime); } catch { }
+        if (clockTime > 0 && n > 1)
+        {
+            long drift = sampleTime - clockTime;
+            Interlocked.Add(ref _driftSum, drift);
+            long abs = Math.Abs(drift);
+            long old;
+            while (abs > (old = Interlocked.Read(ref _driftAbsMax)) &&
+                   Interlocked.CompareExchange(ref _driftAbsMax, abs, old) != old) { }
+        }
+
+        if (n <= 3)
+            Console.WriteLine("  [视频帧#" + n + "] pts=" + (sampleTime / 1e7).ToString("F3") + "s clock=" +
+                              (clockTime / 1e7).ToString("F3") + "s size=" + sampleSize + "B flags=" + flags);
     }
+
+    // ---- 会话事件（MF 工作线程回调，evt 用完必须 Dispose） ----
 
     private void OnSessionEvent(MediaEvent evt)
     {
@@ -259,61 +336,57 @@ internal sealed class MediaSessionPlayer : IDisposable
         try
         {
             type = evt.TypeInfo;
-            if (type == MediaEventTypes.Error) status = MfInternal.GetStatus(evt);
+            if (type == MediaEventTypes.Error) status = evt.Status;   // 公开属性 IMFMediaEvent::GetStatus 的封装
         }
         finally { evt.Dispose(); }
 
         if (type == MediaEventTypes.Error)
         {
-            Emit("MF Error: " + status);
+            Console.WriteLine("[事件] Error: " + status);
+            _ended.Set();
+        }
+        else if (type == MediaEventTypes.SessionEnded)
+        {
+            Console.WriteLine("[事件] SessionEnded");
             _ended.Set();
         }
         else if (type == MediaEventTypes.SessionClosed)
-            _closed.Set();
-        else if (type == MediaEventTypes.SessionStarted)
-            Emit("Started");
-        else if (type == MediaEventTypes.SessionPaused)
-            Emit("Paused");
-        else if (type == MediaEventTypes.SessionEnded)
         {
-            Interlocked.Increment(ref _endedCount);
-            Emit("Ended");
-            if (_loop && !_disposed)
-            {
-                try
-                {
-                    _session.Start(Guid.Empty, TimeVariant(0));
-                    Emit("Loop -> Start(0)");
-                }
-                catch (Exception e)
-                {
-                    Emit("Loop restart failed: " + e.Message);
-                    _ended.Set();
-                }
-            }
-            else
-                _ended.Set();
+            Console.WriteLine("[事件] SessionClosed");
+            _closed.Set();
         }
         else
-            Emit("evt=" + type + " hr=" + status);
+        {
+            Console.WriteLine("[事件] " + type);   // SessionTopologySet / SessionTopologyStatus / SessionStarted ...
+        }
     }
 
-    private void Emit(string s)
+    public void PrintSummary()
     {
-        if (Log != null) Log(s);
+        long frames = VideoFrames;
+        double span = (LastVideoPts - FirstVideoPts) / 1e7;
+        Console.WriteLine();
+        Console.WriteLine("==== 播放结束 ====");
+        Console.WriteLine("媒体时长   = " + (DurationTicks / 1e7).ToString("F2") + "s");
+        Console.WriteLine("视频帧数   = " + frames + "（YUY2 每帧 " + Interlocked.Read(ref _sampleSize) + "B）");
+        Console.WriteLine("首/末帧PTS = " + (FirstVideoPts / 1e7).ToString("F2") + "s / " + (LastVideoPts / 1e7).ToString("F2") + "s");
+        if (frames > 1 && span > 0)
+            Console.WriteLine("平均帧率   = " + ((frames - 1) / span).ToString("F2") + " fps");
+        Console.WriteLine("同步偏差   = 平均 " + DriftAvgMs.ToString("F1") + "ms，最大 " + DriftMaxAbsMs.ToString("F1") + "ms" +
+                          "（样本 PTS - 回调时刻的演示时钟；一个帧间隔量级属正常）");
     }
 
     public void Dispose()
     {
         if (_disposed) return;
         _disposed = true;
-        _loop = false;
 
         if (_session != null)
         {
+            // 6) 关闭顺序：Stop → Close → 等 SessionClosed → 释放回调 → Shutdown → Dispose
+            //    不等 SessionClosed 就释放 callback，退出时会 0xC0000005
             try { _session.Stop(); } catch { }
             try { _session.Close(); } catch { }
-            // 等 SessionClosed 事件，MediaSessionCallback 才不会再续订 BeginGetEvent
             _closed.WaitOne(TimeSpan.FromSeconds(2));
             try { _sessionCallback.Dispose(); } catch { }
             try { _session.Shutdown(); } catch { }
@@ -332,202 +405,60 @@ internal sealed class MediaSessionPlayer : IDisposable
         MediaManager.Shutdown();
     }
 
-    private sealed class GrabberCallback : CallbackBase, SampleGrabberSinkCallback
-    {
-        private readonly MediaSessionPlayer _owner;
+    // ---- 流信息打印（属性的存在与否由封装器决定，读不到就跳过） ----
 
-        public GrabberCallback(MediaSessionPlayer owner)
+    private static string MajorName(Guid major)
+    {
+        if (major == MediaTypeGuids.Video) return "video";
+        if (major == MediaTypeGuids.Audio) return "audio";
+        return major.ToString("N").Substring(0, 8);
+    }
+
+    private static void DumpVideoInfo(MediaType cur)
+    {
+        try
         {
-            _owner = owner;
+            long fs = cur.Get(MediaTypeAttributeKeys.FrameSize);
+            long fr = cur.Get(MediaTypeAttributeKeys.FrameRate);
+            int w = (int)(fs >> 32), h = (int)(fs & 0xFFFFFFFFL);
+            int num = (int)(fr >> 32), den = (int)(fr & 0xFFFFFFFFL);
+            Console.WriteLine("          " + w + "x" + h + " @ " + (den > 0 ? (num / (double)den).ToString("F2") : "?") + " fps");
         }
+        catch { }
+    }
 
-        public void OnProcessSample(Guid majorMediaType, int sampleFlags, long sampleTime, long sampleDuration, IntPtr sampleBuffer, int sampleSize)
+    private static void DumpAudioInfo(MediaType cur)
+    {
+        try
         {
-            _owner.OnVideoSample(sampleTime, sampleSize, sampleBuffer, sampleFlags, sampleDuration);
+            int rate = cur.Get(MediaTypeAttributeKeys.AudioSamplesPerSecond);
+            int ch = cur.Get(MediaTypeAttributeKeys.AudioNumChannels);
+            Console.WriteLine("          音频 " + rate + " Hz, " + ch + " 声道");
         }
-
-        public void OnSetPresentationClock(PresentationClock presentationClockRef) { }
-        public void OnShutdown() { }
-        public void OnClockStart(long hnsSystemTime, long llClockStartOffset) { }
-        public void OnClockStop(long hnsSystemTime) { }
-        public void OnClockPause(long hnsSystemTime) { }
-        public void OnClockRestart(long hnsSystemTime) { }
-        public void OnClockSetRate(long hnsSystemTime, float flRate) { }
-    }
-}
-
-// 读默认渲染端点的实时峰值，用来确认 SAR 真的在出声（与 MF 无关，仅测试用）
-internal sealed class AudioMeter
-{
-    [ComImport, Guid("BCDE0395-E52F-467C-8E3D-C4579291692E")]
-    private class MMDeviceEnumeratorComObject { }
-
-    [ComImport, Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IMMDeviceEnumerator
-    {
-        [PreserveSig] int EnumAudioEndpoints(int dataFlow, int stateMask, out IntPtr devices);
-        [PreserveSig] int GetDefaultAudioEndpoint(int dataFlow, int role, out IMMDevice device);
-        [PreserveSig] int GetDevice([MarshalAs(UnmanagedType.LPWStr)] string id, out IMMDevice device);
-        [PreserveSig] int RegisterEndpointNotificationCallback(IntPtr client);
-        [PreserveSig] int UnregisterEndpointNotificationCallback(IntPtr client);
-    }
-
-    [ComImport, Guid("D666063F-1587-4E43-81F1-B948E807363F"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    internal interface IMMDevice
-    {
-        [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, [MarshalAs(UnmanagedType.IUnknown)] out object iface);
-        [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
-        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
-        [PreserveSig] int GetState(out int state);
-    }
-
-    [ComImport, Guid("C02216F6-8C67-4B5B-9D00-D008E73E0064"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
-    private interface IAudioMeterInformation
-    {
-        [PreserveSig] int GetPeakValue(out float peak);
-        [PreserveSig] int GetMeteringChannelCount(out int count);
-        [PreserveSig] int GetChannelsPeakValues(int channelCount, [Out] float[] peaks);
-        [PreserveSig] int QueryHardwareSupport(out int mask);
-    }
-
-    private readonly IAudioMeterInformation _meter;
-
-    public readonly string EndpointId;
-    public readonly string EndpointState;
-
-    public AudioMeter()
-    {
-        var enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
-        IMMDevice device;
-        int hr = enumerator.GetDefaultAudioEndpoint(0, 0, out device); // eRender, eConsole
-        if (hr != 0) Marshal.ThrowExceptionForHR(hr);
-
-        hr = device.GetId(out EndpointId);
-        if (hr != 0) EndpointId = "(GetId failed: 0x" + hr.ToString("X8") + ")";
-        int st;
-        EndpointState = device.GetState(out st) == 0 ? st.ToString() : "?";
-
-        Guid iid = typeof(IAudioMeterInformation).GUID;
-        object o;
-        hr = device.Activate(ref iid, 23, IntPtr.Zero, out o); // CLSCTX_ALL
-        if (hr != 0) Marshal.ThrowExceptionForHR(hr);
-        _meter = (IAudioMeterInformation)o;
-    }
-
-    public float Peak()
-    {
-        float p;
-        return _meter.GetPeakValue(out p) == 0 ? p : -1f;
+        catch { }
     }
 }
 
 internal static class Program
 {
-    private static string Sec(long ticks100ns)
+    private static void Main_(string[] args)
     {
-        return (ticks100ns / 1e7).ToString("F2");
-    }
-
-    private static bool WaitUntil(Func<bool> condition, int timeoutMs)
-    {
-        var sw = Stopwatch.StartNew();
-        while (sw.ElapsedMilliseconds < timeoutMs)
+        string path = args.Length > 0 ? args[0] : @"D:\Videos\TestVideo\01.mp4";
+        Console.WriteLine("播放: " + path);
+        using (var player = new MiniPlayer(path))
         {
-            if (condition()) return true;
-            Thread.Sleep(20);
-        }
-        return condition();
-    }
-
-    private static float PeakOver(AudioMeter meter, int ms)
-    {
-        if (meter == null) { Thread.Sleep(ms); return -1f; }
-        float max = 0f;
-        var sw = Stopwatch.StartNew();
-        while (sw.ElapsedMilliseconds < ms)
-        {
-            float p = meter.Peak();
-            if (p > max) max = p;
-            Thread.Sleep(40);
-        }
-        return max;
-    }
-
-    private static void SelfTest(string path)
-    {
-        using (var player = new MediaSessionPlayer(path, (data, size, ts, flags, dur) => { }, Console.WriteLine, false))
-        {
-            AudioMeter meter = null;
-            try
+            Console.WriteLine();
+            double limit = player.DurationTicks > 0 ? player.DurationTicks / 1e7 + 5 : 120;
+            Console.WriteLine("播放中（每 500ms 打印一次进度，等待自然结束，超时 " + limit.ToString("F0") + "s）...");
+            var sw = Stopwatch.StartNew();
+            while (!player.Ended.WaitOne(500))
             {
-                meter = new AudioMeter();
-                Console.WriteLine("[audio] endpoint=" + meter.EndpointId + " state=" + meter.EndpointState);
+                if (sw.Elapsed.TotalSeconds > limit) { Console.WriteLine("等待超时，退出"); break; }
+                Console.WriteLine("  t=" + sw.Elapsed.TotalSeconds.ToString("F2") + "s  clock=" + player.ClockSeconds.ToString("F2") +
+                                  "s  frames=" + player.VideoFrames + "  drift(avg/max)=" +
+                                  player.DriftAvgMs.ToString("F1") + "/" + player.DriftMaxAbsMs.ToString("F1") + "ms");
             }
-            catch (Exception e) { Console.WriteLine("[audio] meter unavailable: " + e.GetType().Name + ": " + e.Message); }
-
-            // T1 播放 1.5s
-            float peakPlay = PeakOver(meter, 1500);
-            Console.WriteLine("[T1] play 1.5s : clock=" + Sec(player.CurrentTime) + "s frames=" + player.VideoFrames + " peakMax=" + peakPlay.ToString("F4"));
-
-            // T2 暂停 ~1s，时钟/帧都不应前进，峰值应归零
-            player.Pause();
-            Thread.Sleep(250);
-            long p0 = player.CurrentTime;
-            long f0 = player.VideoFrames;
-            float peakPause = PeakOver(meter, 700);
-            long p1 = player.CurrentTime;
-            Console.WriteLine("[T2] pause ~1s : clock " + Sec(p0) + "s -> " + Sec(p1) + "s delta=" + Sec(p1 - p0) + "s frames " + f0 + " -> " + player.VideoFrames + " peakMax=" + peakPause.ToString("F4"));
-
-            // T3 恢复
-            player.Resume();
-            float peakResume = PeakOver(meter, 800);
-            Console.WriteLine("[T3] resume 0.8s: clock=" + Sec(player.CurrentTime) + "s frames=" + player.VideoFrames + " peakMax=" + peakResume.ToString("F4"));
-
-            // T4 seek 到 6s，等 seek 后第一帧 PTS 跳到 >= 6s（期间有 preroll）
-            player.Seek(6 * 10_000_000L);
-            bool seekJumped = WaitUntil(delegate { return player.LastVideoTime >= 6 * 10_000_000L; }, 1500);
-            float peakSeek = PeakOver(meter, 500);
-            Console.WriteLine("[T4] seek 6.0s : seekJumped=" + seekJumped + " clock=" + Sec(player.CurrentTime) + "s lastFramePts=" + Sec(player.LastVideoTime) + "s frames=" + player.VideoFrames + " peakMax=" + peakSeek.ToString("F4"));
-
-            // T5 开循环：seek 到片尾前 2s，等本轮结束后自动从头重播
-            long tail = player.Duration > 3 * 10_000_000L ? player.Duration - 2 * 10_000_000L : 8 * 10_000_000L;
-            player.Loop = true;
-            long fBefore = player.VideoFrames;
-            int eBefore = player.EndedCount;
-            player.Seek(tail);
-            bool endedFired = WaitUntil(delegate { return player.EndedCount > eBefore; }, 6000);
-            bool restarted = WaitUntil(delegate { return player.VideoFrames > fBefore + 10 && player.LastVideoTime < 3 * 10_000_000L; }, 4000);
-            float peakLoop = PeakOver(meter, 1600); // 该片头 ~1s 静音，窗口要跨过去
-            Console.WriteLine("[T5] loop     : seekTail=" + Sec(tail) + "s endedFired=" + endedFired + " restarted=" + restarted + " endedCount=" + player.EndedCount + " clock=" + Sec(player.CurrentTime) + "s lastFramePts=" + Sec(player.LastVideoTime) + "s frames=+" + (player.VideoFrames - fBefore) + " peakMax=" + peakLoop.ToString("F4"));
-
-            // T6 关循环、seek 到片尾前 1.5s，等最终 Ended
-            player.Loop = false;
-            player.Seek(player.Duration > 2 * 10_000_000L ? player.Duration - 15_000_000L : 8 * 10_000_000L);
-            bool finalEnded = player.Ended.WaitOne(TimeSpan.FromSeconds(6));
-            Console.WriteLine("[T6] loop off : finalEnded=" + finalEnded + " endedCount=" + player.EndedCount + " clock=" + Sec(player.CurrentTime) + "s frames=" + player.VideoFrames);
-
-            bool audioOk = peakPlay > 0.0001f || peakResume > 0.0001f || peakSeek > 0.0001f || peakLoop > 0.0001f;
-            Console.WriteLine("SELFTEST " + (audioOk ? "AUDIO_OK" : "AUDIO_NOT_DETECTED")
-                + " (peak play=" + peakPlay.ToString("F4") + " pause=" + peakPause.ToString("F4") + " resume=" + peakResume.ToString("F4") + " seek=" + peakSeek.ToString("F4") + " loop=" + peakLoop.ToString("F4") + ")");
-        }
-    }
-
-    private static void Main2(string[] args)
-    {
-        bool passthrough = Array.IndexOf(args, "--passthrough") >= 0;
-        bool selftest = Array.IndexOf(args, "--selftest") >= 0;
-        string path = args.Length > 0 && !args[0].StartsWith("--") ? args[0] : @"D:\Videos\TestVideo\1080P_Test.mp4";
-        if (selftest)
-        {
-            SelfTest(path);
-            return;
-        }
-        using (var player = new MediaSessionPlayer(path, (data, size, ts, flags, dur) => { }, Console.WriteLine, passthrough))
-        {
-            player.Ended.WaitOne(TimeSpan.FromSeconds(12));
-            Console.WriteLine("mode = " + (passthrough ? "passthrough" : "yuy2"));
-            Console.WriteLine("video frames = " + player.VideoFrames + ", first size = " + player.FirstVideoSize + ", first ts = " + player.FirstVideoTime);
-            Console.WriteLine("clock(播放中采样) = " + player.LastClockTime + " (100ns) = " + (player.LastClockTime / 1e7).ToString("F2") + "s");
+            player.PrintSummary();
         }
     }
 }

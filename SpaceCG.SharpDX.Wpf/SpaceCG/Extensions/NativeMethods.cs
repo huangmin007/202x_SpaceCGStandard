@@ -1,6 +1,7 @@
 ﻿using System;
 using System.Runtime.InteropServices;
 using System.Security;
+using SharpDX.Win32;
 
 namespace SpaceCG.Extensions
 {
@@ -91,5 +92,12 @@ namespace SpaceCG.Extensions
         /// <returns>返回 dst 指针</returns>
         [DllImport("msvcrt.dll", EntryPoint = "memmove", CallingConvention = CallingConvention.Cdecl)]
         public unsafe static extern IntPtr Memmove(IntPtr dst, IntPtr src, uint count);
+
+        /// <summary> 释放可在给定 <see cref="Variant"/> 结构中释放的所有元素。 对于具有已知元素指针的复杂元素，在释放包含元素之前释放基础元素。</summary>
+        /// <param name="pv">指向要释放任何可解除释放元素的初始化 <see cref="Variant"/> 结构的指针。 返回时，所有零都写入 <see cref="Variant"/> 结构。</param>
+        /// <remarks>PROPVARIANT 结构: https://learn.microsoft.com/zh-cn/windows/win32/api/propidl/ns-propidl-propvariant </remarks>
+        /// <returns>此函数返回 HRESULT。</returns>
+        [DllImport("ole32.dll", CallingConvention = CallingConvention.StdCall)]
+        public static extern int PropVariantClear(ref Variant variant);
     }
 }

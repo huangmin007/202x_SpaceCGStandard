@@ -27,6 +27,9 @@ namespace Z_TestSDX
             InitializeComponent();
         }
 
+        private MEMediaElement meElement;
+
+
         /// <summary>数字键 1/2/3 切换示例：1=摄像头(SourceReader) 2=MediaEngine播放 3=桌面捕获</summary>
         protected override void OnKeyDown(KeyEventArgs e)
         {
@@ -145,7 +148,10 @@ namespace Z_TestSDX
                 case Key.P:
                     //if (Image_test.Source is BitmapSource bs)
                     //    meElement.RenderBitmapSource(bs);
-                    meElement.CancelTimelineMarkerTimer();
+                    //meElement.CancelTimelineMarkerTimer();
+                    break;
+
+                case Key.O:
                     break;
             }
         }
@@ -161,7 +167,7 @@ namespace Z_TestSDX
                 //Trace.WriteLine(endpoint);
             }
 
-            meElement.MarkerTimes.AddRange(new double[] { 2.0, 4.5, 5.5 });
+            meElement?.MarkerTimes.AddRange(new double[] { 2.0, 4.5, 5.5 });
         }
     }
 }

@@ -10,10 +10,7 @@ using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Runtime.InteropServices;
 using SharpDX;
-using SharpDX.DXGI;
 using SharpDX.Win32;
-using SharpDX.Direct3D;
-using SharpDX.Direct3D11;
 using SharpDX.MediaFoundation;
 using SharpDX.Mathematics.Interop;
 using D3D11 = SharpDX.Direct3D11;
@@ -144,7 +141,7 @@ namespace SpaceCG.Controls
         }
         /// <summary>初始化 <see cref="MEMediaElement"/> 的新实例。</summary>
         public MEMediaElement() : base()
-        {            
+        {
         }        
 
         /// <remarks>设计模式下不创建 D3D 设备和 MediaEngine。</remarks>
@@ -196,13 +193,11 @@ namespace SpaceCG.Controls
         /// <remarks>如果当前设备已位于同一适配器，则直接返回；切换适配器时会先释放旧设备。</remarks>
         private void CreateD3D11Device()
         {
-            var adapterIndex = GetAdapterIndex(AdapterSelection);
-            var adapterLuid = GetAdapterLuid(adapterIndex);
-            
+            var adapterLuid = GetAdapterLuid(AdapterIndex);            
             if (_d3d11Device != null && !_d3d11Device.IsDisposed)
             {
-                using (var device = _d3d11Device.QueryInterface<SharpDX.DXGI.Device>())
-                using (var adapter = device.GetParent<Adapter>())
+                using (var dxgiDevice = _d3d11Device.QueryInterface<SharpDX.DXGI.Device>())
+                using (var adapter = dxgiDevice.Adapter)
                 {
                     if (adapterLuid == adapter.Description.Luid) return;
                 }
@@ -211,7 +206,7 @@ namespace SpaceCG.Controls
             DisposeD3D11Device();
             CreateD3D9Device();
 
-            _d3d11Device = CreateD3D11Device(adapterLuid);
+            _d3d11Device = D3D11MediaElement.CreateD3D11Device(adapterLuid);
             _dxgiManager = new DXGIDeviceManager();
             _dxgiManager.ResetDevice(_d3d11Device);
 
@@ -227,7 +222,7 @@ namespace SpaceCG.Controls
                     _mediaEngineEx = mediaEngine.QueryInterface<MediaEngineEx>();
                 }
             }
-            Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Device)} Adapter={adapterIndex}, LUID=0x{adapterLuid:X8}, MaxTextureSize:{MaxTextureWidth}x{MaxTextureHeight}");
+            Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Device)} Adapter={AdapterIndex}, LUID=0x{adapterLuid:X8}, MaxTextureSize:{MaxTextureWidth}x{MaxTextureHeight}");
         }
         /// <summary>释放纹理、MediaEngine、DXGI 管理器以及 D3D 设备。</summary>
         private void DisposeD3D11Device()
@@ -254,7 +249,7 @@ namespace SpaceCG.Controls
                 throw new ArgumentOutOfRangeException("size", $"超出最大纹理尺寸 {MaxTextureWidth}x{MaxTextureHeight} 范围");
 
             int textureWidth = 0, textureHeight = 0;
-            int rtWidth = RenderTargetWidth, rtHeight = RenderTargetHeight;            
+            int rtWidth = TextrueWidth, rtHeight = TextrueHeight;            
             if (_d3d11SharedTexture != null && !_d3d11SharedTexture.IsDisposed)
             {
                 var description = _d3d11SharedTexture.Description;
@@ -406,7 +401,7 @@ namespace SpaceCG.Controls
             _mediaEngineEx.RealTimeMode = RealTimeMode;
             _mediaEngineEx.AudioEndpointRole = (int)AudioEndpointRole;
             _mediaEngineEx.AudioStreamCategory = (int)AudioStreamCategory;
-
+            
             try
             {
                 Guid iid = typeof(IMFMediaEngineAudioEndpointId).GUID;
@@ -740,7 +735,7 @@ namespace SpaceCG.Controls
                     // 检查与纹理的尺寸是否一致，不一致就重新创建
                     var dgxiDes = dxgiSurface.Description;
                     int dxgiWidth = dgxiDes.Width, dxgiHeight = dgxiDes.Height;
-                    int rtWidth = RenderTargetWidth, rtHeight = RenderTargetWidth;
+                    int rtWidth = TextrueWidth, rtHeight = TextrueWidth;
                     if (dxgiWidth != width || dxgiHeight != height || rtWidth != width || rtHeight != height || SharedHandle <= 0)
                     {
                         this.Dispatcher.Invoke(() => CreateD3D11Texture(width, height));
@@ -1029,7 +1024,7 @@ namespace SpaceCG.Controls
                 }
                 finally
                 {
-                    MFExtensions.PropVariantClear(ref statistic);
+                    NativeMethods.PropVariantClear(ref statistic);
                 }
             }
             catch (Exception ex)
@@ -1040,58 +1035,6 @@ namespace SpaceCG.Controls
         }
         #endregion
 
-        /// <summary>根据适配器 LUID 创建 D3D11 设备。</summary>
-        /// <param name="adapterLuid">DXGI 适配器 LUID。</param>
-        /// <returns>创建成功的 D3D11 设备。</returns>
-        /// <remarks>
-        /// <para>设备启用 <see cref="DeviceCreationFlags.BgraSupport"/> 和 <see cref="DeviceCreationFlags.VideoSupport"/>。</para>
-        /// <para>依次尝试 11.x、10.x、9.x Feature Level，直到创建成功。</para>
-        /// <para>创建成功后会尝试启用多线程保护，返回的 D3D11 设备由调用方负责释放。</para>
-        /// </remarks>
-        /// <exception cref="ArgumentException"><paramref name="adapterLuid"/> 小于等于 0 时抛出。</exception>
-        /// <exception cref="InvalidOperationException">没有任何可用 Feature Level 时抛出。</exception>
-        internal static SharpDX.Direct3D11.Device CreateD3D11Device(long adapterLuid)
-        {
-            if (adapterLuid <= 0) throw new ArgumentException(nameof(adapterLuid));
-
-            var flags = DeviceCreationFlags.BgraSupport | DeviceCreationFlags.VideoSupport;
-            FeatureLevel[][] levelGroups =
-            {
-                new[] { FeatureLevel.Level_11_1, FeatureLevel.Level_11_0 },
-                new[] { FeatureLevel.Level_10_1, FeatureLevel.Level_10_0 },
-                new[] { FeatureLevel.Level_9_3, FeatureLevel.Level_9_2, FeatureLevel.Level_9_1 },
-            };
-
-            SharpDX.Direct3D11.Device d3d11device = null;
-
-            using (var factory = new Factory4())
-            using (var adapter = factory.GetAdapterByLuid(adapterLuid))
-            {
-                foreach (var levels in levelGroups)
-                {
-                    try
-                    {
-                        d3d11device = new SharpDX.Direct3D11.Device(adapter, flags, levels);
-                        //d3d11device = new SharpDX.Direct3D11.Device(DriverType.Hardware, flags, levels);
-                        break;
-                    }
-                    catch (SharpDXException ex)
-                    {
-                        Trace.TraceWarning($"D3D11 Device feature level {levels[0]} unavailable: {ex.Message}");
-                    }
-                }
-
-                if (d3d11device == null)
-                    throw new InvalidOperationException("无法创建任何可用 feature level 的 D3D11 硬件设备。");
-
-                using (var multithread = d3d11device.QueryInterface<Multithread>())
-                {
-                    multithread.SetMultithreadProtected(true);
-                }
-            }
-
-            return d3d11device;
-        }
     }
 
 }

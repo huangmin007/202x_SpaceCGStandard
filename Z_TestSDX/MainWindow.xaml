@@ -14,9 +14,10 @@
     C:\Users\Public\Music\281089.mp3
     -->
         <TextBlock Text="Hello World" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" />
+        <!--
         <sp:MEMediaElement Margin="10" Name="meElement" EnableTimeUpdate="False"  AdapterSelection="Intel" AutoPlay="False" Loop="True" 
                        MFSource="" />
-
+-->
         <Image Margin="100" Name="Image_test" d:Visibility="Hidden" Source="https://h66.net.cn/api/projects/demo/inline/cccff119322940f8913b1b91c0a3e2dd" />
 
         <!--
@@ -24,8 +25,11 @@
         rtsp://admin:Space.2026@192.168.50.42:554/stream1
         -->
         
-        <sp:SRMediaElement Name="srMediaElement" AdapterSelection="Auto" MFSource="device://camera/0" />
+        <sp:MSMediaElement MFSource="D:\Videos\TestVideo\synctest.mp4" />
         
+        <!--
+        <sp:SRMediaElement Name="srMediaElement" AdapterSelection="Auto" MFSource="device://camera/0" />
+        -->
         <!--D:\Videos\TestVideo\synctest.mp4  device://camera/0
     <MediaElement Name="myMediaElement" >
         <MediaElement.Triggers>
@@ -41,6 +45,7 @@
         </MediaElement.Triggers>
     </MediaElement>
     -->
+        
         <Grid Focusable="False" >
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
@@ -121,5 +126,6 @@
             </StackPanel>
 
         </Grid>
+        
     </Grid>
 </Window>

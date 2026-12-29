@@ -31,6 +31,7 @@ namespace SpaceCG.Extensions
         /// </remarks>
         internal static readonly Direct3DEx _direct3DEx = new Direct3DEx();
 
+
         #region GetAdapterIndex
         /// <summary>
         /// 按适配器 LUID 查找对应的 D3D9 适配器索引。
@@ -307,8 +308,6 @@ namespace SpaceCG.Extensions
         }
         #endregion
 
-        [DllImport("ole32.dll")]
-        public static extern int PropVariantClear(ref Variant pv);
 
         /// <summary>从打开后的 MediaEngineEx 获取流属性的值。</summary>
         /// <typeparam name="T"></typeparam>
@@ -338,7 +337,7 @@ namespace SpaceCG.Extensions
                 }
                 finally
                 {
-                    PropVariantClear(ref variant);   // 释放 COM 分配的 LPCLSID
+                    NativeMethods.PropVariantClear(ref variant);   // 释放 COM 分配的 LPCLSID
                 }
             }
             catch (SharpDXException ex)
@@ -380,7 +379,7 @@ namespace SpaceCG.Extensions
                 }
                 finally
                 {
-                    PropVariantClear(ref variant);   // 释放 COM 分配的 LPCLSID
+                    NativeMethods.PropVariantClear(ref variant);   // 释放 COM 分配的 LPCLSID
                 }
             }
             catch (SharpDXException)
@@ -683,6 +682,34 @@ namespace SpaceCG.Extensions
                     mediaBuffer.Unlock();
                 }
             }
+        }
+    }
+
+
+
+    public static class MediaFactoryExtensions
+    {
+
+        [DllImport("mf.dll", CallingConvention = CallingConvention.StdCall, EntryPoint = "MFCreateSampleGrabberSinkActivate")]
+        private unsafe static extern int MFCreateSampleGrabberSinkActivate_(void* param0, void* param1, void* param2);
+
+        public unsafe static void CreateSampleGrabberSinkActivate(MediaType iMFMediaTypeRef, SampleGrabberSinkCallback iMFSampleGrabberSinkCallbackRef, out Activate iActivateOut)
+        {
+            //_ = IntPtr.Zero;
+            IntPtr zero = IntPtr.Zero;
+            IntPtr zero2 = IntPtr.Zero;
+            IntPtr intPtr = CppObject.ToCallbackPtr<MediaType>(iMFMediaTypeRef);
+            Result result = MFCreateSampleGrabberSinkActivate_(param1: (void*)CppObject.ToCallbackPtr<SampleGrabberSinkCallback>(iMFSampleGrabberSinkCallbackRef), param0: (void*)intPtr, param2: &zero2);
+            if (zero2 != IntPtr.Zero)
+            {
+                iActivateOut = new Activate(zero2);
+            }
+            else
+            {
+                iActivateOut = null;
+            }
+
+            result.CheckError();
         }
     }
 }
