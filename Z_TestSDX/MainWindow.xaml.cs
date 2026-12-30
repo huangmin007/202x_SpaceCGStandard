@@ -27,7 +27,7 @@ namespace Z_TestSDX
             InitializeComponent();
         }
 
-        //private MEMediaElement meElement;
+        private MEMediaElement meElement;
 
 
         /// <summary>数字键 1/2/3 切换示例：1=摄像头(SourceReader) 2=MediaEngine播放 3=桌面捕获</summary>
