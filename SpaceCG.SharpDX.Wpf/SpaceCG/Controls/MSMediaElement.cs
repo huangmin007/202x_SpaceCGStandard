@@ -24,6 +24,11 @@ namespace SpaceCG.Controls
 {
     public sealed class MSMediaElement : MFMediaElement
     {
+        internal static readonly Guid ApcnVideoFormat = new Guid("6170636e-767a-494d-b478-f29d25dc9037");
+        internal static readonly Guid RleVideoFormat = new Guid("726c6520-767a-494d-b478-f29d25dc9037");
+        internal static readonly Guid PngVideoFormat = new Guid("706e6720-767a-494d-b478-f29d25dc9037");
+        internal static readonly Guid Hap5VideoFormat = new Guid("48617035-767a-494d-b478-f29d25dc9037");
+
         private MediaSourceEx _mediaSource;
         private MediaSession _mediaSession;
         private MediaSessionCallback _mediaSessionCallback;
@@ -90,7 +95,7 @@ namespace SpaceCG.Controls
                     _mediaSource = new MediaSourceEx(comObjectPtr);
                 }
             }
-
+            
             _deviceManager = new Direct3DDeviceManager();
             _deviceManager.ResetDevice(D3D9DeviceEx, _deviceManager.CreationToken);
 
@@ -100,7 +105,7 @@ namespace SpaceCG.Controls
             _mediaSessionCallback = new MediaSessionCallback(_mediaSession, OnMediaSessionEvent);
 
             MediaFactory.CreateTopology(out _topology);
-            _topology.Set(TopologyAttributeKeys.DXVAMode, (int)TopologyDxvaMode.Default);
+            _topology.Set(TopologyAttributeKeys.DXVAMode, (int)TopologyDxvaMode.None);
 
             // 查看媒体源的特性（MFMEDIASOURCE_CAN_SEEK / CAN_PAUSE / IS_LIVE 等）
             var characteristics = (MediaSourceCharacteristics)_mediaSource.Characteristics;
@@ -108,8 +113,6 @@ namespace SpaceCG.Controls
             CanPause = (characteristics & MediaSourceCharacteristics.CanPause) != 0;
             HasSlowSeek = (characteristics & MediaSourceCharacteristics.HasSlowSeek) != 0;
             IsLiveSource = (characteristics & MediaSourceCharacteristics.IsLive) != 0;
-
-            //_mediaSource.D3DManager = _deviceManager;
 
             // 查看媒体源的演示描述符副本（选流、查时长/分辨率）
             _mediaSource.CreatePresentationDescriptor(out PresentationDescriptor pDescriptor);
@@ -161,24 +164,30 @@ namespace SpaceCG.Controls
                                         srcNode.Set(TopologyNodeAttributeKeys.PresentationDescriptor.Guid, pDescriptor);
                                         srcNode.Set(TopologyNodeAttributeKeys.StreamDescriptor.Guid, sDescriptor);
 
-#if false
-                                        var grabber = new GrabberCallback(this);
-                                        _keepAlive.Add(grabber);
-                                        Activate activate;                                        
-                                        MediaFactoryExtensions.CreateSampleGrabberSinkActivate(native, grabber, out activate);
-                                        _keepAlive.Add(activate);
+                                        TopologyNode outNode;
+                                        /*
+                                        if (sub == PngVideoFormat)
+                                        {
+                                            var grabber = new GrabberCallback(this);
+                                            _keepAlive.Add(grabber);
+                                            Activate activate;
+                                            MediaFactoryExtensions.CreateSampleGrabberSinkActivate(native, grabber, out activate);
+                                            _keepAlive.Add(activate);
 
-                                        MediaFactory.CreateTopologyNode(TopologyType.OutputNode, out TopologyNode outNode);
-                                        outNode.Object = activate;
-#else
-                                        var shared = new D3D9SinkState(this, (uint)PixelWidth, (uint)PixelHeight, _deviceManager.NativePointer);
-                                        _videoSink = new D3D9VideoSink(shared);
-                                        IntPtr streamPtr = Marshal.GetComInterfaceForObject(_videoSink.Stream, typeof(IMFStreamSinkRaw));
-                                        _streamRef = new ComObject(streamPtr);
+                                            MediaFactory.CreateTopologyNode(TopologyType.OutputNode, out outNode);
+                                            outNode.Object = activate;
+                                        }
+                                        else
+                                        */
+                                        {
+                                            var shared = new D3D9SinkState(this, (uint)PixelWidth, (uint)PixelHeight, _deviceManager.NativePointer);
+                                            _videoSink = new D3D9VideoSink(shared);
+                                            IntPtr streamPtr = Marshal.GetComInterfaceForObject(_videoSink.Stream, typeof(IMFStreamSinkRaw));
+                                            _streamRef = new ComObject(streamPtr);
 
-                                        MediaFactory.CreateTopologyNode(TopologyType.OutputNode, out TopologyNode outNode);
-                                        outNode.Object = _streamRef;
-#endif
+                                            MediaFactory.CreateTopologyNode(TopologyType.OutputNode, out outNode);
+                                            outNode.Object = _streamRef;
+                                        }
 
                                         using (outNode)
                                         {
@@ -307,8 +316,9 @@ namespace SpaceCG.Controls
         }
 
         internal void OnProcessSample(Guid majorMediaType, int sampleFlags, long sampleTime, long sampleDuration, IntPtr sampleBuffer, int sampleSize)
-        {            
-            Trace.WriteLine($"OnProcessSample {majorMediaType}, {sampleFlags}, {sampleTime}, {sampleDuration}, {sampleSize}");
+        {
+            
+            Trace.WriteLine($"OnProcessSample {majorMediaType} {majorMediaType == MediaTypeGuids.Video}, {sampleFlags}, {sampleTime}, {sampleDuration}, {sampleSize}");
         }
     }
     /// <summary>视频帧回调：SampleGrabberSink 在样本 PTS 到点时被调用（MF 工作线程），sampleBuffer 仅回调期间有效。</summary>

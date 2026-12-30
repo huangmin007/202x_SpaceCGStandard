@@ -110,7 +110,7 @@ namespace SpaceCG.Controls
             return Marshal.GetDelegateForFunctionPointer<T>(Marshal.ReadIntPtr(vt, slot * IntPtr.Size));
         }
         public static int QueueEventParamVar(IntPtr queue, int met, ref Guid ext, int status, IntPtr value)
-        { 
+        {
             return VTable<QueueEventParamVarDelegate>(queue, 7)(queue, met, ref ext, status, value);
         }
 
@@ -191,9 +191,9 @@ namespace SpaceCG.Controls
         public D3D9VideoSink(D3D9SinkState shared)
         {
             _s = shared;
-            Stream = new D3D9VideoStreamSink(shared) 
-            { 
-                Sink = this 
+            Stream = new D3D9VideoStreamSink(shared)
+            {
+                Sink = this
             };
         }
 
@@ -309,18 +309,18 @@ namespace SpaceCG.Controls
 
         // IMFMediaEventGenerator
         public int GetEvent(uint flags, out IntPtr ppEvent)
-        { 
+        {
             ppEvent = IntPtr.Zero;
-            return _s.Shutdown? D3D9SinkNative.MF_E_SHUTDOWN: D3D9SinkNative.GetEvent(_s.Queue, flags, out ppEvent);
+            return _s.Shutdown ? D3D9SinkNative.MF_E_SHUTDOWN : D3D9SinkNative.GetEvent(_s.Queue, flags, out ppEvent);
         }
         public int BeginGetEvent(IntPtr cb, IntPtr state)
-        {            
-            return _s.Shutdown? D3D9SinkNative.MF_E_SHUTDOWN: D3D9SinkNative.BeginGetEvent(_s.Queue, cb, state);
+        {
+            return _s.Shutdown ? D3D9SinkNative.MF_E_SHUTDOWN : D3D9SinkNative.BeginGetEvent(_s.Queue, cb, state);
         }
         public int EndGetEvent(IntPtr result, out IntPtr ppEvent)
-        { 
+        {
             ppEvent = IntPtr.Zero;
-            return _s.Shutdown? D3D9SinkNative.MF_E_SHUTDOWN: D3D9SinkNative.EndGetEvent(_s.Queue, result, out ppEvent);
+            return _s.Shutdown ? D3D9SinkNative.MF_E_SHUTDOWN : D3D9SinkNative.EndGetEvent(_s.Queue, result, out ppEvent);
         }
         public int QueueEvent(int met, ref Guid ext, int status, IntPtr value)
         {
@@ -361,7 +361,7 @@ namespace SpaceCG.Controls
         private bool WaitForPresentationTime(long pts, int generation)
         {
             if (pts < 0 || _s.Clock == IntPtr.Zero) return true;
-            for (;;)
+            for (; ; )
             {
                 if (_s.Shutdown || generation != Volatile.Read(ref _s.FlushGeneration)) return false;
 
