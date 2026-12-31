@@ -35,7 +35,7 @@
         <sp:SRMediaElement Name="srMediaElement" AdapterSelection="Auto" MFSource="device://camera/0" />
         -->
 
-        <sd:DSMediaElement MFSource="D:\Videos\TestVideo\synctest.mp4" />
+        <sd:DSMediaElement MFSource="D:\Videos\TestVideo\Demo_4k.mp4" />
 
         <!--D:\Videos\TestVideo\synctest.mp4  device://camera/0
     <MediaElement Name="myMediaElement" >

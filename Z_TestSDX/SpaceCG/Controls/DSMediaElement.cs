@@ -6,10 +6,15 @@ using System.IO;
 using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Interop;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using DirectShowLib;
 using SharpDX;
+using SpaceCG.Extensions;
 
 namespace SpaceCG.Controls
 {
@@ -18,23 +23,68 @@ namespace SpaceCG.Controls
     /// </summary>
     public sealed class DSMediaElement : MFMediaElement
     {
-        private FilterGraph _filterGraph;
-        private SampleGrabber _sampleGrabber;
+        private FilterGraph __filterGraph;
+        private SampleGrabber __sampleGrabber;
 
         private IGraphBuilder _graphBuilder;
+        private IMediaControl _mediaControl;
+        private IMediaEventEx _mediaEventEx;
+        private IMediaSeeking _mediaSeeking;
+        private IMediaPosition _mediaPosition;
+
+        private bool _canGetCurrentPos;
+
+        internal Int32Rect _dirtyRect;
+        internal WriteableBitmap _writeableBitmap;
+
+        private HwndSource _hwndSource;
+        private const int WM_GRAPHNOTIFY = 0x8001; // WM_APP + 1
 
         protected override void OnLoaded(RoutedEventArgs e)
         {
             if (DesignerProperties.GetIsInDesignMode(this)) return;
 
+            var window = Window.GetWindow(this);
+            var hwnd = new WindowInteropHelper(window).Handle;
+            _hwndSource = HwndSource.FromHwnd(hwnd);
+            _hwndSource.AddHook(WndProc);
+            
             base.OnLoaded(e);
             OpenMediaSource();
         }
         protected override void OnUnloaded(RoutedEventArgs e)
         {
+            if (_hwndSource != null)
+            {
+                _hwndSource.RemoveHook(WndProc);
+                _hwndSource.Dispose();
+                _hwndSource = null;
+            }
 
-            if (_filterGraph != null) { Marshal.ReleaseComObject(_filterGraph); _filterGraph = null; }
-            if (_sampleGrabber != null) { Marshal.ReleaseComObject(_sampleGrabber); _sampleGrabber = null; }
+            if (_mediaEventEx != null)
+            {
+                _mediaEventEx.SetNotifyWindow(IntPtr.Zero, 0, IntPtr.Zero);
+                _mediaEventEx.SetNotifyFlags(NotifyFlags.NoNotify);
+            }
+
+            _graphBuilder = null;
+            _mediaControl = null;
+            _mediaEventEx = null;
+            _mediaSeeking = null;
+            _mediaPosition = null;
+
+            if (__filterGraph != null)
+            {
+                if (__filterGraph is IMediaControl control) control.Stop();
+                Marshal.ReleaseComObject(__filterGraph);
+                __filterGraph = null;
+            }
+
+            if (__sampleGrabber != null)
+            {
+                Marshal.ReleaseComObject(__sampleGrabber);
+                __sampleGrabber = null;
+            }
 
             base.OnUnloaded(e);
         }
@@ -50,19 +100,95 @@ namespace SpaceCG.Controls
                 return;
             }
 
-            _filterGraph = new FilterGraph();
-            _graphBuilder = _filterGraph as IGraphBuilder;
-            if (_graphBuilder is IMediaControl control)
-            {
-                Trace.WriteLine($"Control:{control}");
-            }
+            __filterGraph = new FilterGraph();
+            _graphBuilder = __filterGraph as IGraphBuilder;
+            _mediaControl = __filterGraph as IMediaControl;
+            _mediaEventEx = __filterGraph as IMediaEventEx;
+            _mediaSeeking = __filterGraph as IMediaSeeking;
 
-            var hr = _graphBuilder.AddSourceFilter(filePath, "Source", out IBaseFilter baseFilter);
+            var hr = _graphBuilder.AddSourceFilter(filePath, "Source", out IBaseFilter sourceFilter);
             DsError.ThrowExceptionForHR(hr);
 
+            hr = sourceFilter.EnumPins(out IEnumPins enumPins);
+            DsError.ThrowExceptionForHR(hr);
+            try
+            {
+                var pins = new IPin[1];
+                var mediaTypes = new AMMediaType[1];
+                while (enumPins.Next(1, pins, IntPtr.Zero) == 0)
+                {
+                    if (pins[0].EnumMediaTypes(out IEnumMediaTypes enumTypes) != 0)
+                    {
+                        Marshal.ReleaseComObject(pins[0]);
+                        continue;
+                    }
+
+                    try
+                    {
+                        while (enumTypes.Next(1, mediaTypes, IntPtr.Zero) == 0)
+                        {
+                            var majorType = mediaTypes[0].majorType;
+                            var formatType = mediaTypes[0].formatType;
+
+                            Trace.WriteLine($"MajorType:{majorType}({DsToString.MediaTypeToString(majorType)}) FormatType:{formatType}({DsToString.MediaFormatTypeToString(formatType)})");
+                            if (majorType == MediaType.Video)
+                            {
+                                HasVideo = true;
+                                if (formatType == FormatType.VideoInfo)
+                                {
+                                    var info = Marshal.PtrToStructure<VideoInfoHeader>(mediaTypes[0].formatPtr);
+                                    PixelWidth = info.BmiHeader.Width;
+                                    PixelHeight = Math.Abs(info.BmiHeader.Height);
+                                    FrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
+                                }
+                                else if (formatType == FormatType.VideoInfo2 || formatType == FormatType.Mpeg2Video)
+                                {
+                                    var info = Marshal.PtrToStructure<VideoInfoHeader2>(mediaTypes[0].formatPtr);
+                                    PixelWidth = info.BmiHeader.Width;
+                                    PixelHeight = Math.Abs(info.BmiHeader.Height);
+                                    FrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
+                                }
+                            }
+                            else if (majorType == MediaType.Audio && formatType == FormatType.WaveEx)
+                            {
+                                HasAudio = true;
+                                var info = Marshal.PtrToStructure<WaveFormatEx>(mediaTypes[0].formatPtr);
+                                AudioChannels = info.nChannels;
+                                AudioSampleRate = info.nSamplesPerSec;
+                                if (info.wFormatTag == 1)
+                                {
+                                    AudioBitsPerSample = info.wBitsPerSample;
+                                }
+                                else if ((ushort)info.wFormatTag == 0xFFFE)
+                                {
+                                    AudioBitsPerSample = mediaTypes[0].formatSize >= 40 ? Marshal.ReadInt16(mediaTypes[0].formatPtr, 18) : info.wBitsPerSample;
+                                }
+                                else
+                                {
+                                    AudioBitsPerSample = 0;
+                                }
+                            }
+
+                            DsUtils.FreeAMMediaType(mediaTypes[0]);
+                        }
+                    }
+                    finally
+                    {
+                        Marshal.ReleaseComObject(enumTypes);
+                    }
+
+                    Marshal.ReleaseComObject(pins[0]);
+                }
+            }
+            finally
+            {
+                enumPins.Release();
+            }
+
+            Trace.WriteLine($"PixelWidth:{PixelWidth} PixelHeight:{PixelHeight} FrameRate:{FrameRate} AudioChannels:{AudioChannels} AudioSampleRate:{AudioSampleRate} AudioBitsPerSample:{AudioBitsPerSample}");
             var videoPins = new List<IPin>();
             var audioPins = new List<IPin>();
-            var outputPins = baseFilter.GetPins(PinDirection.Output);
+            var outputPins = sourceFilter.GetPins(PinDirection.Output);
             foreach (var pin in outputPins)
             {
                 var hasVideo = pin.HasMediaType(MediaType.Video);
@@ -70,7 +196,7 @@ namespace SpaceCG.Controls
 
                 if (hasVideo) videoPins.Add(pin);
                 else if (hasAudio) audioPins.Add(pin);
-                else pin.Dispose();
+                else Marshal.ReleaseComObject(pin);
             }
 
             HasVideo = videoPins.Count > 0;
@@ -80,24 +206,156 @@ namespace SpaceCG.Controls
                 throw new Exception("未找到视频流");
             }
 
-            // 视频链路：VideoPin -> SampleGrabber(ARGB32/RGB32) -> NullRenderer
-            _sampleGrabber = new SampleGrabber();
-            //var grabberF = _sampleGrabber as IBaseFilter;
-            if(_sampleGrabber is IBaseFilter grabberF)
+            hr = _mediaSeeking.GetCapabilities(out AMSeekingSeekingCapabilities pCapabilities);
+            DsError.ThrowExceptionForHR(hr);
+            CanSeek = (pCapabilities & AMSeekingSeekingCapabilities.CanSeekAbsolute) == 0;
+            var canGetDuration = (pCapabilities & AMSeekingSeekingCapabilities.CanGetDuration) == 0;
+            _canGetCurrentPos = (pCapabilities & AMSeekingSeekingCapabilities.CanGetCurrentPos) == 0;
+
+            if (canGetDuration)
+            {
+                DsError.ThrowExceptionForHR(_mediaSeeking.SetTimeFormat(TimeFormat.MediaTime));
+                DsError.ThrowExceptionForHR(_mediaSeeking.GetDuration(out long duration));
+                Duration = TimeSpan.FromTicks(duration); // 100ns == 1 tick
+            }
+            else
+            {
+                Duration = TimeSpan.Zero;
+            }                       
+
+            __sampleGrabber = new SampleGrabber();
+            if (__sampleGrabber is IBaseFilter grabberF)
             {
                 hr = _graphBuilder.AddFilter(grabberF, "SampleGrabber");
                 DsError.ThrowExceptionForHR(hr);
+
+                var grabberIn = grabberF.GetFirstPin(PinDirection.Input);
+
+                var mediaType = new AMMediaType()
+                {
+                    majorType = MediaType.Video,
+                    subType = MediaSubType.RGB32,
+                    formatType = FormatType.VideoInfo,
+                };
+
+                try
+                {
+                    if (__sampleGrabber is ISampleGrabber _grabber)
+                    {
+                        hr = _grabber.SetMediaType(mediaType);
+                        DsError.ThrowExceptionForHR(hr);
+
+                        hr = _graphBuilder.Connect(videoPins[0], grabberIn);
+                        DsError.ThrowExceptionForHR(hr);
+
+                        hr = _grabber.SetCallback(new GrabberCallback2(this), 1);
+                        DsError.ThrowExceptionForHR(hr);
+
+                        var nullF = (IBaseFilter)new NullRenderer();
+                        _graphBuilder.AddFilter(nullF, "NullRenderer");
+                        _graphBuilder.Connect(grabberF.GetFirstPin(PinDirection.Output), nullF.GetFirstPin(PinDirection.Input));
+
+                        // 获取连接后的属性
+                        var connectedType = new AMMediaType();
+                        hr = _grabber.GetConnectedMediaType(connectedType);
+                        DsError.ThrowExceptionForHR(hr);
+                        try
+                        {
+                            if (connectedType.formatType == FormatType.VideoInfo && connectedType.formatPtr != IntPtr.Zero)
+                            {
+                                var info = Marshal.PtrToStructure<VideoInfoHeader>(connectedType.formatPtr);
+                                PixelWidth = info.BmiHeader.Width;
+                                PixelHeight = Math.Abs(info.BmiHeader.Height);
+                                FrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
+                                int stride = ((PixelWidth * info.BmiHeader.BitCount + 31) / 32) * 4;
+                            }
+
+                            _dirtyRect = new Int32Rect(0, 0, PixelWidth, PixelHeight);
+                            _writeableBitmap = new WriteableBitmap(PixelWidth, PixelHeight, 96, 96, PixelFormats.Bgra32, null);
+                            this.Source = _writeableBitmap;
+                        }
+                        finally
+                        {
+                            DsUtils.FreeAMMediaType(connectedType);
+                        }
+                    }
+                }
+                finally
+                {
+                    DsUtils.FreeAMMediaType(mediaType);
+                }
             }
-            
 
-            //var _grabber = _sampleGrabber as ISampleGrabber;
-            //var grabberIn = grabberF.GetFirstPin(PinDirection.Input);
 
+
+            // 音频链路：智能连接到 Default DirectSound Device。
+            // 该 filter 提供 IReferenceClock，Graph Manager 会自动选它做参考时钟 -> 音视频同步以音频为准。
+            foreach (var audioPin in audioPins)
+            {
+                hr = _graphBuilder.Render(audioPin);
+                if (hr < 0) Trace.TraceWarning("警告：音频渲染连接失败，将退回系统时钟（hr=0x" + hr.ToString("X8") + "）");
+            }
+
+            // 释放本方法枚举出来的 pin 引用（graph 已持有自己的引用）
+            foreach (var pin in videoPins) Marshal.ReleaseComObject(pin);
+            foreach (var pin in audioPins) Marshal.ReleaseComObject(pin);
+            Marshal.ReleaseComObject(sourceFilter);
+
+            _mediaEventEx.SetNotifyFlags(NotifyFlags.None);
+            _mediaEventEx.SetNotifyWindow(_hwndSource.Handle, WM_GRAPHNOTIFY, IntPtr.Zero);
+
+            _mediaControl.Run();
+        }
+
+        private IntPtr WndProc(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+        {
+            if (msg != WM_GRAPHNOTIFY) return IntPtr.Zero;
+
+            Trace.WriteLine($"msg::{msg} Thread:{Thread.CurrentThread.ManagedThreadId}");
+
+            var mediaEvent = __filterGraph as IMediaEventEx;
+            while (mediaEvent.GetEvent(out EventCode code, out IntPtr p1, out IntPtr p2, 0) == 0)
+            {
+                try
+                {
+                    Trace.WriteLine($"EventCode:{code}({(int)code})");
+                    if (code == EventCode.Complete)
+                    {
+                        _mediaSeeking.SetPositions(DsLong.FromInt64(0), AMSeekingSeekingFlags.AbsolutePositioning, null, AMSeekingSeekingFlags.NoPositioning);
+                        _mediaControl.Run();
+                    }
+                }
+                finally
+                {
+                    mediaEvent.FreeEventParams(code, p1, p2);
+                }
+            }
+
+            Trace.WriteLine($"com~");
+            handled = true;
+            return IntPtr.Zero;
         }
 
         protected override void UpdateDesignModePreview()
         {
             
+        }
+
+        internal void RenderBuffer(double sampleTime, IntPtr buffer, int bufferLength)
+        {
+            int stride = _dirtyRect.Width * 4;
+            _writeableBitmap.WritePixels(_dirtyRect, buffer, bufferLength, stride);
+
+            _writeableBitmap.Lock();
+            _writeableBitmap.AddDirtyRect(_dirtyRect);
+            _writeableBitmap.Unlock();
+
+            if (_canGetCurrentPos)
+            {
+                DsError.ThrowExceptionForHR(_mediaSeeking.SetTimeFormat(TimeFormat.MediaTime));
+                DsError.ThrowExceptionForHR(_mediaSeeking.GetCurrentPosition(out long pos));
+                CurrentTime = TimeSpan.FromTicks(pos);
+            }
         }
     }
 
@@ -113,6 +371,19 @@ namespace SpaceCG.Controls
     /// </remarks>
     internal static class DirectShowExtensions
     {
+        /// <summary>安全释放通过 out 参数或 QI 获得的 COM 对象。</summary>
+        public static void ReleaseComObject(ref object comObject)
+        {
+            if (comObject == null) return;
+
+            if (Marshal.IsComObject(comObject))
+            {
+                try { Marshal.ReleaseComObject(comObject); }
+                catch (ArgumentException) { }
+            }
+            comObject = null;
+        }
+
         /// <summary>
         /// 遍历指定过滤器上所有指定方向的 Pin，并逐个执行回调。
         /// </summary>
@@ -272,15 +543,54 @@ namespace SpaceCG.Controls
             return false;
         }
 
-        public static void Dispose(this IPin pin)
+        public static void Release(this IPin pin)
         {
             if (pin == null) return;
             Marshal.ReleaseComObject(pin);
         }
-        public static void Dispose(this IUnknown unknown)
+        public static void Release(this IUnknown unknown)
         {
             if (unknown == null) return;
             Marshal.ReleaseComObject(unknown);
+        }
+
+        public static void Release(this IEnumPins unknown)
+        {
+            if (unknown == null) return;
+            Marshal.ReleaseComObject(unknown);
+        }
+
+        
+    }
+
+    /// <summary>ISampleGrabberCB 回调运行在 DirectShow 工作线程，只做拷贝入队，不碰 WPF 对象。</summary>
+    internal sealed class GrabberCallback2 : ISampleGrabberCB
+    {
+        private readonly DSMediaElement _owner;
+        public GrabberCallback2(DSMediaElement owner) => _owner = owner;
+
+        public int SampleCB(double sampleTime, IMediaSample pSample)
+        {
+            return 0;
+        }
+
+        public int BufferCB(double sampleTime, IntPtr pBuffer, int bufferLen)
+        {
+            try
+            {
+                Trace.WriteLine($"[{DateTime.Now:hh:mm:ss.fff}] SampleTime:{sampleTime},,,{Thread.CurrentThread.ManagedThreadId}");
+                //if (_owner._pending.Count >= MaxQueueFrames) return 0;
+                //var copy = new byte[BufferLen];
+                //Marshal.Copy(pBuffer, copy, 0, BufferLen);
+                //_owner._pending.Enqueue((SampleTime, copy));
+
+                _owner.Dispatcher.BeginInvoke((Action)(() =>
+                {
+                    _owner.RenderBuffer(sampleTime, pBuffer, bufferLen);
+                }));
+            }
+            catch { /* 绝不把异常抛过 COM 边界 */ }
+            return 0;
         }
     }
 }
