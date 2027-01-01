@@ -1,6 +1,5 @@
 ﻿using System;
 using System.Diagnostics;
-using System.ComponentModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Interop;
@@ -174,12 +173,14 @@ namespace SpaceCG.Controls
         protected void UpdateDisplay()
         {
             if (!_d3dImage.IsFrontBufferAvailable) return;
+            if (_d3d9RTSurface == null || _d3d9RTSurface.IsDisposed) return;
             if (_dirtyRect == Int32Rect.Empty || _dirtyRect.Width < 1 || _dirtyRect.Height < 1) return;
 
             _d3dImage.Lock();
             try
             {
                 _d3dImage.AddDirtyRect(_dirtyRect);
+                Trace.WriteLine($"Update::{_dirtyRect}");
             }
             catch (Exception ex)
             {
@@ -282,10 +283,9 @@ namespace SpaceCG.Controls
             _d3d9RTSurface = _d3d9RTTexture.GetSurfaceLevel(0);
             //_d3d9RTSurface = Surface.CreateRenderTargetEx(_d3d9DeviceEx, width, height, D3D9.Format.A8R8G8B8, D3D9.MultisampleType.None, 0, false, D3D9.Usage.None);
 
-            SetBackBuffer(_d3d9RTSurface.NativePointer);
-
             _sharedHandle = 0;
             _dirtyRect = new Int32Rect(0, 0, width, height);
+            SetBackBuffer(_d3d9RTSurface.NativePointer);
 
             Trace.TraceInformation($"{this.GetType().Name} {nameof(CreateD3D9Texture)} TextureSize:{width}x{height}");
         }
@@ -319,10 +319,9 @@ namespace SpaceCG.Controls
             _d3d9RTSurface = _d3d9RTTexture.GetSurfaceLevel(0);
             //_d3d9RTSurface = Surface.CreateRenderTargetEx(_d3d9DeviceEx, width, height, D3D9.Format.A8R8G8B8, D3D9.MultisampleType.None, 0, false, D3D9.Usage.None, ref sharedHandle);
             
-            SetBackBuffer(_d3d9RTSurface.NativePointer);
-
             _sharedHandle = sharedHandle.ToInt64();
             _dirtyRect = new Int32Rect(0, 0, width, height);
+            SetBackBuffer(_d3d9RTSurface.NativePointer);
 
             Trace.TraceInformation($"{this.GetType().Name} {nameof(CreateD3D9Texture)} SharedHandle:0x{_sharedHandle:X8} TextureSize:{width}x{height}");
         }

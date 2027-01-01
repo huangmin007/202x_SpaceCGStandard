@@ -226,7 +226,7 @@ namespace SpaceCG.Controls
             if (engine == null || engine.IsDisposed) return;
             if (ErrorCode != MediaEngineErr.Noerror) return;
 
-            if (HasVideo) UpdateDisplay();
+            if (HasVideo)  UpdateDisplay();
 
             if (IsPlaying)
             {
@@ -717,7 +717,7 @@ namespace SpaceCG.Controls
                     var autoPlay = _mediaEngineEx.AutoPlay;
                     BeginInvokeOnUIThread(() =>
                     {
-                        //if (!autoPlay) RenderVideoFrame();
+                        //if (!autoPlay) RenderVideoFrame();                        
                         MediaEventChanged?.Invoke(this, new MediaChangedEventArgs(mediaEvent, param1, param2));
                     });
                     return;

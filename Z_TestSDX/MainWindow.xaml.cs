@@ -69,6 +69,7 @@ namespace Z_TestSDX
                     break;
 
                 case Key.D0:
+                    //meElement.SetBackBuffer(IntPtr.Zero);
                     break;
 
                 case Key.NumPad0:
