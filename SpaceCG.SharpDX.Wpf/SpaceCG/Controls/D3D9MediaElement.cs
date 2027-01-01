@@ -87,6 +87,8 @@ namespace SpaceCG.Controls
         #endregion
 
         #region protected
+        protected internal readonly object D3D9Lock = new object();
+
         /// <summary>当前 D3D9Ex 设备；尚未创建或已释放时为 <c>null</c>。</summary>
         protected D3D9.DeviceEx D3D9DeviceEx => _d3d9DeviceEx;
         /// <summary>当前 RenderTarget Surface；尚未创建或已释放时为 <c>null</c>。</summary>
@@ -171,7 +173,8 @@ namespace SpaceCG.Controls
         /// <remarks>没有脏矩形或前台缓冲不可用时直接返回；若 Source 被外部改掉，会强制切回 D3DImage。</remarks>
         protected void UpdateDisplay()
         {
-            if (_dirtyRect == Int32Rect.Empty || !_d3dImage.IsFrontBufferAvailable) return;
+            if (!_d3dImage.IsFrontBufferAvailable) return;
+            if (_dirtyRect == Int32Rect.Empty || _dirtyRect.Width < 1 || _dirtyRect.Height < 1) return;
 
             _d3dImage.Lock();
             try
@@ -277,6 +280,7 @@ namespace SpaceCG.Controls
 
             _d3d9RTTexture = new D3D9.Texture(_d3d9DeviceEx, width, height, 1, D3D9.Usage.RenderTarget, D3D9.Format.A8R8G8B8, D3D9.Pool.Default);
             _d3d9RTSurface = _d3d9RTTexture.GetSurfaceLevel(0);
+            //_d3d9RTSurface = Surface.CreateRenderTargetEx(_d3d9DeviceEx, width, height, D3D9.Format.A8R8G8B8, D3D9.MultisampleType.None, 0, false, D3D9.Usage.None);
 
             SetBackBuffer(_d3d9RTSurface.NativePointer);
 
@@ -313,7 +317,8 @@ namespace SpaceCG.Controls
 
             _d3d9RTTexture = new D3D9.Texture(_d3d9DeviceEx, width, height, 1, D3D9.Usage.RenderTarget, D3D9.Format.A8R8G8B8, D3D9.Pool.Default, ref sharedHandle);
             _d3d9RTSurface = _d3d9RTTexture.GetSurfaceLevel(0);
-
+            //_d3d9RTSurface = Surface.CreateRenderTargetEx(_d3d9DeviceEx, width, height, D3D9.Format.A8R8G8B8, D3D9.MultisampleType.None, 0, false, D3D9.Usage.None, ref sharedHandle);
+            
             SetBackBuffer(_d3d9RTSurface.NativePointer);
 
             _sharedHandle = sharedHandle.ToInt64();
@@ -529,7 +534,7 @@ namespace SpaceCG.Controls
         /// <exception cref="ArgumentOutOfRangeException">
         /// <paramref name="adapterIndex"/> 小于 0 或大于等于适配器数量时抛出。
         /// </exception>
-        internal static long GetAdapterLuid(int adapterIndex)
+        protected internal static long GetAdapterLuid(int adapterIndex)
         {
             if (adapterIndex < 0 || adapterIndex >= _direct3DEx.AdapterCount)
                 throw new ArgumentOutOfRangeException(nameof(adapterIndex));
@@ -543,7 +548,7 @@ namespace SpaceCG.Controls
         /// <para><see cref="AdapterSelectionMode.Default"/> 直接返回 0；未知枚举值同样返回 0。</para>
         /// <para>本方法仅按 VendorId 判断，不比较显存大小、性能等级、是否连接显示器等因素。</para>
         /// </remarks>
-        internal static int GetAdapterIndex(AdapterSelectionMode mode)
+        protected internal static int GetAdapterIndex(AdapterSelectionMode mode)
         {
             var adapterCount = _direct3DEx.AdapterCount;
             var adapterDetails = new D3D9.AdapterDetails[adapterCount];
@@ -595,7 +600,7 @@ namespace SpaceCG.Controls
         /// </remarks>
         /// <exception cref="ArgumentOutOfRangeException"><paramref name="adapterIndex"/> 越界时抛出。</exception>
         /// <exception cref="SharpDXException">硬件/软件顶点处理创建设备均失败时抛出。</exception>
-        internal static D3D9.DeviceEx CreateD3D9DeviceEx(int adapterIndex)
+        protected internal static D3D9.DeviceEx CreateD3D9DeviceEx(int adapterIndex)
         {
             if (adapterIndex < 0 || adapterIndex >= _direct3DEx.AdapterCount)
                 throw new ArgumentOutOfRangeException(nameof(adapterIndex));

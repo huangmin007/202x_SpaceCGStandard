@@ -1,0 +1,28 @@
+﻿<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+	  <TargetFramework>net48</TargetFramework>
+	  <UseWPF>true</UseWPF>
+	  <RootNamespace>SpaceCG</RootNamespace>
+	  <AllowUnsafeBlocks>True</AllowUnsafeBlocks>
+	  <GeneratePackageOnBuild>True</GeneratePackageOnBuild>
+	  <GenerateDocumentationFile>True</GenerateDocumentationFile>
+	  <Authors>huangmin@spacecg.cn</Authors>
+	  <Company>SpaceCG</Company>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="SharpDX" Version="4.2.0" />
+    <PackageReference Include="SharpDX.Direct3D9" Version="4.2.0" />
+	<PackageReference Include="DirectShowLib.Standard" Version="2.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\SpaceCG.SharpDX.Wpf\SpaceCG.SharpDX.Wpf.csproj" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <Folder Include="SpaceCG\Extensions\" />
+  </ItemGroup>
+
+</Project>

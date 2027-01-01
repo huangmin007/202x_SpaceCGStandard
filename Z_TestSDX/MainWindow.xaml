@@ -4,7 +4,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:Z_TestSDX"
-        xmlns:sp="clr-namespace:SpaceCG.Controls;assembly=SpaceCG.SharpDX.Wpf"
+        xmlns:sp="http://schemas.spacecg.cn/xaml"
         xmlns:sd="clr-namespace:SpaceCG.Controls"
         mc:Ignorable="d"
         Title="MainWindow" Width="1280" Height="720" Background="#FFDDDDDD" Loaded="Window_Loaded">
@@ -15,10 +15,10 @@
     C:\Users\Public\Music\281089.mp3
     -->
         <TextBlock Text="Hello World" FontSize="32" HorizontalAlignment="Center" VerticalAlignment="Center" />
-   <!--     
-        <sp:MEMediaElement Margin="10" Name="meElement" EnableTimeUpdate="False"  AdapterSelection="Intel" AutoPlay="False" Loop="True" 
-                       MFSource="D:\Videos\TestVideo\output.mp4" />
--->
+        
+        <sp:MEMediaElement Margin="10" Name="meElement" EnableTimeUpdate="False"  AdapterSelection="Default" AutoPlay="False" Loop="True" 
+                       MediaSource="D:\Videos\TestVideo\synctest~.mp4" />
+
         <Image Margin="100" Name="Image_test" d:Visibility="Hidden" Source="https://h66.net.cn/api/projects/demo/inline/cccff119322940f8913b1b91c0a3e2dd" />
 
         <!--
@@ -35,9 +35,11 @@
         <sp:SRMediaElement Name="srMediaElement" AdapterSelection="Auto" MFSource="device://camera/0" />
         -->
 
-        <sd:DSMediaElement MFSource="D:\Videos\TestVideo\Demo_4k.mp4" />
-
+        <!--
+        <sd:DSMediaElement MFSource="D:\Videos\TestVideo\4K_Alpha.mov" />
+-->
         <!--D:\Videos\TestVideo\synctest.mp4  device://camera/0
+        
     <MediaElement Name="myMediaElement" >
         <MediaElement.Triggers>
             <EventTrigger RoutedEvent="MediaElement.Loaded">
@@ -80,7 +82,7 @@
             </Grid.Resources>
 
             <StackPanel Grid.Column="0" Orientation="Vertical" Margin="4" HorizontalAlignment="Left">               
-                <Label Content="{Binding MFSource, ElementName=meElement}" ContentStringFormat="MFSource: {0}" />
+                <Label Content="{Binding MediaSource, ElementName=meElement}" ContentStringFormat="MediaSource: {0}" />
                 <Label Content="{Binding AutoPlay, ElementName=meElement}" ContentStringFormat="AutoPlay: {0}" />
                 <Label Content="{Binding Loop, ElementName=meElement}" ContentStringFormat="Loop: {0}" />
                 <Label Content="{Binding Muted, ElementName=meElement}" ContentStringFormat="Muted: {0}" />
@@ -100,9 +102,9 @@
                 <Label Content="{Binding HasAudio, ElementName=meElement}" ContentStringFormat="HasAudio: {0}" />
                 <Label Content="{Binding CurrentTime, ElementName=meElement}" ContentStringFormat="CurrentTime: {0}" />
                 <Label Content="{Binding Duration, ElementName=meElement}" ContentStringFormat="Duration: {0}" />
-                <Label Content="{Binding PixelWidth, ElementName=meElement}" ContentStringFormat="PixelWidth: {0}" />
-                <Label Content="{Binding PixelHeight, ElementName=meElement}" ContentStringFormat="PixelHeight: {0}" />
-                <Label Content="{Binding FrameRate, ElementName=meElement}" ContentStringFormat="FrameRate: {0}" />
+                <Label Content="{Binding VideoWidth, ElementName=meElement}" ContentStringFormat="VideoWidth: {0}" />
+                <Label Content="{Binding VideoHeight, ElementName=meElement}" ContentStringFormat="VideoHeight: {0}" />
+                <Label Content="{Binding VideoFrameRate, ElementName=meElement}" ContentStringFormat="VideoFrameRate: {0}" />
                 <Label Content="{Binding VideoAvgBitrate, ElementName=meElement}" ContentStringFormat="VideoAvgBitrate: {0}" />
 
                 <Label Content="{Binding AudioChannels, ElementName=meElement}" ContentStringFormat="AudioChannels: {0}" />

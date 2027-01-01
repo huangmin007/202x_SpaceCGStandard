@@ -2,13 +2,12 @@
 using System.Windows;
 using System.ComponentModel;
 using System.Diagnostics;
-using SharpDX.MediaFoundation;
-using SharpDX.Multimedia;
+using System.Collections.Generic;
 
 namespace SpaceCG.Controls
 {
-    /// <summary>MF Source Type </summary>
-    public enum MFSourceType
+    /// <summary>Media Source Type </summary>
+    public enum MediaSourceType
     {
         /// <summary>未知类型。</summary>
         Unknown = 0,
@@ -23,20 +22,20 @@ namespace SpaceCG.Controls
         Audio,
     }
 
-    /// <summary>基于 Media Foundation 的媒体播放控件基类。</summary>
+    /// <summary>基于 Audio/Video 的多媒体播放控件基类。</summary>
     /// <remarks>
     /// <para>线程安全：非线程安全，须在 UI 线程访问。</para>
     /// <para>本类只提供属性和状态重置基础能力；具体播放行为由子类实现
     /// <see cref="UpdateDesignModePreview"/> 与 <see cref="OpenMediaSource"/>。</para>
     /// </remarks>
-    public abstract class MFMediaElement : D3D9MediaElement
+    public abstract class AVMediaElement : D3D9MediaElement
     {
         #region DependencyProperty.Register
-        /// <summary>标识 <see cref="MFSource"/> 依赖属性。</summary>
+        /// <summary>标识 <see cref="MediaSource"/> 依赖属性。</summary>
         /// <remarks>控件已加载时，源变化会立即重新打开媒体；设计模式下会显示设计预览。 </remarks>
-        public static readonly DependencyProperty MFSourceProperty = DependencyProperty.Register(nameof(MFSource), typeof(Uri), typeof(MFMediaElement), new PropertyMetadata(null, (d, e) =>
+        public static readonly DependencyProperty MediaSourceProperty = DependencyProperty.Register(nameof(MediaSource), typeof(Uri), typeof(AVMediaElement), new PropertyMetadata(null, (d, e) =>
         {
-            var mediaElement = (MFMediaElement)d;
+            var mediaElement = (AVMediaElement)d;
             if (DesignerProperties.GetIsInDesignMode(mediaElement))
             {
                 mediaElement.UpdateDesignModePreview();
@@ -45,34 +44,32 @@ namespace SpaceCG.Controls
             if (mediaElement.IsLoaded) mediaElement.OpenMediaSource();
         }));
         /// <summary>获取或设置媒体源。</summary>
-        public Uri MFSource
+        public Uri MediaSource
         {
-            get => (Uri)GetValue(MFSourceProperty);
-            set => SetValue(MFSourceProperty, value);
+            get => (Uri)GetValue(MediaSourceProperty);
+            set => SetValue(MediaSourceProperty, value);
         }
 
         /// <summary>标识 <see cref="AutoPlay"/> 依赖属性。</summary>
-        public static readonly DependencyProperty AutoPlayProperty = DependencyProperty.Register(nameof(AutoPlay), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(true));
+        public static readonly DependencyProperty AutoPlayProperty = DependencyProperty.Register(nameof(AutoPlay), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(true));
         /// <summary>获取或设置媒体加载完成后是否自动播放。默认值为 <c>true</c>。</summary>
-        /// <remarks>只对下一次设置 <see cref="MFSource"/> 或加载媒体时生效。</remarks>
+        /// <remarks>只对下一次设置 <see cref="MediaSource"/> 或加载媒体时生效。</remarks>
         public bool AutoPlay
         {
             get => (bool)GetValue(AutoPlayProperty);
             set => SetValue(AutoPlayProperty, value);
         }
         /// <summary>标识 <see cref="Loop"/> 依赖属性。</summary>
-        public static readonly DependencyProperty LoopProperty = DependencyProperty.Register(nameof(Loop), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(true));
+        public static readonly DependencyProperty LoopProperty = DependencyProperty.Register(nameof(Loop), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(true));
         /// <summary>获取或设置是否循环播放。</summary>
-        /// <remarks>默认值为 <c>true</c>。循环播放时 MediaEngine 通常不会发送 <see cref="MediaEngineEvent.Ended"/> 事件。</remarks>
+        /// <remarks>默认值为 <c>true</c>。循环播放时 MediaElement 通常不会发送 <see cref="MediaElementEvent.Ended"/> 事件。</remarks>
         public bool Loop
         {
             get => (bool)GetValue(LoopProperty);
             set => SetValue(LoopProperty, value);
         }
-        /// <summary>标识 <see cref="Muted"/> 依赖属性。</summary>
-        public static readonly DependencyProperty MutedProperty = DependencyProperty.Register(nameof(Muted), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="PlaybackRate"/> 依赖属性。</summary>
-        public static readonly DependencyProperty PlaybackRateProperty = DependencyProperty.Register(nameof(PlaybackRate), typeof(double), typeof(MFMediaElement), new PropertyMetadata(1.0, null, (d, bv) => Math.Max(-3.0, Math.Min(3.0, (double)bv))));
+        public static readonly DependencyProperty PlaybackRateProperty = DependencyProperty.Register(nameof(PlaybackRate), typeof(double), typeof(AVMediaElement), new PropertyMetadata(1.0, null, (d, bv) => Math.Max(-3.0, Math.Min(3.0, (double)bv))));
         /// <summary>获取或设置播放速率。</summary>
         /// <remarks>
         /// <para>默认值为 1.0，有效范围为 -3.0~3.0。</para>
@@ -84,6 +81,8 @@ namespace SpaceCG.Controls
             set => SetValue(PlaybackRateProperty, value);
         }
 
+        /// <summary>标识 <see cref="Muted"/> 依赖属性。</summary>
+        public static readonly DependencyProperty MutedProperty = DependencyProperty.Register(nameof(Muted), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>获取或设置媒体是否静音。</summary>
         public bool Muted
         {
@@ -91,7 +90,7 @@ namespace SpaceCG.Controls
             set => SetValue(MutedProperty, value);
         }
         /// <summary>标识 <see cref="Volume"/> 依赖属性。</summary>
-        public static readonly DependencyProperty VolumeProperty = DependencyProperty.Register(nameof(Volume), typeof(double), typeof(MFMediaElement), new PropertyMetadata(1.0, null, (d, bv) => Math.Max(0.0, Math.Min(1.0, (double)bv))));
+        public static readonly DependencyProperty VolumeProperty = DependencyProperty.Register(nameof(Volume), typeof(double), typeof(AVMediaElement), new PropertyMetadata(1.0, null, (d, bv) => Math.Max(0.0, Math.Min(1.0, (double)bv))));
         /// <summary>获取或设置媒体音量。</summary>
         /// <remarks>有效范围为 0.0~1.0；赋值时会被自动限制到该范围内。</remarks>
         public double Volume
@@ -100,7 +99,7 @@ namespace SpaceCG.Controls
             set => SetValue(VolumeProperty, value);
         }
         /// <summary>标识 <see cref="Balance"/> 依赖属性。</summary>
-        public static readonly DependencyProperty BalanceProperty = DependencyProperty.Register(nameof(Balance), typeof(double), typeof(MFMediaElement), new PropertyMetadata(0.0, null, (d, bv) => Math.Max(-1.0, Math.Min(1.0, (double)bv))));
+        public static readonly DependencyProperty BalanceProperty = DependencyProperty.Register(nameof(Balance), typeof(double), typeof(AVMediaElement), new PropertyMetadata(0.0, null, (d, bv) => Math.Max(-1.0, Math.Min(1.0, (double)bv))));
         /// <summary>获取或设置左右声道平衡。</summary>
         /// <remarks>-1 表示左声道满、右声道静音；1 表示右声道满、左声道静音；0 表示均衡。</remarks>
         public double Balance
@@ -109,36 +108,38 @@ namespace SpaceCG.Controls
             set => SetValue(BalanceProperty, value);
         }
         /// <summary>标识 <see cref="AudioEndpointId"/> 依赖属性。 </summary>
-        public static readonly DependencyProperty AudioEndpointIdProperty = DependencyProperty.Register(nameof(AudioEndpointId), typeof(string), typeof(MFMediaElement), new PropertyMetadata(string.Empty));
+        public static readonly DependencyProperty AudioEndpointIdProperty = DependencyProperty.Register(nameof(AudioEndpointId), typeof(string), typeof(AVMediaElement), new PropertyMetadata(string.Empty));
         /// <summary>获取或设置音频输出设备端点 ID，例如："{0.0.0.00000000}.{0e7d34d4-a4d6-4628-8f21-0949cb3c5c60}"（整串，含前缀，不能截断）。</summary>
-        /// <remarks>默认值：<see cref="string.Empty"/> 恢复系统默认音频端点；只对下一次设置 <see cref="MFSource"/> 或加载媒体时生效。</remarks>
+        /// <remarks>默认值：<see cref="string.Empty"/> 恢复系统默认音频端点；只对下一次设置 <see cref="MediaSource"/> 或加载媒体时生效。</remarks>
         public string AudioEndpointId
         {
             get => (string)GetValue(AudioEndpointIdProperty);
             set => SetValue(AudioEndpointIdProperty, value);
         }
+#if false
         /// <summary>标识 <see cref="AudioEndpointRole"/> 依赖属性。 </summary>
-        public static readonly DependencyProperty AudioEndpointRoleProperty = DependencyProperty.Register(nameof(AudioEndpointRole), typeof(AudioEndpointRole), typeof(MFMediaElement), new PropertyMetadata(AudioEndpointRole.Multimedia));
+        public static readonly DependencyProperty AudioEndpointRoleProperty = DependencyProperty.Register(nameof(AudioEndpointRole), typeof(AudioEndpointRole), typeof(AVMediaElement), new PropertyMetadata(AudioEndpointRole.Multimedia));
         /// <summary>获取或设置音频设备终端角色。默认值为 <see cref="AudioEndpointRole.Multimedia"/>。 </summary>
-        /// <remarks>只对下一次设置 <see cref="MFSource"/> 或加载媒体时生效。</remarks>
+        /// <remarks>只对下一次设置 <see cref="MediaSource"/> 或加载媒体时生效。</remarks>
         public AudioEndpointRole AudioEndpointRole
         {
             get => (AudioEndpointRole)GetValue(AudioEndpointRoleProperty);
             set => SetValue(AudioEndpointRoleProperty, value);
         }
         /// <summary>标识 <see cref="AudioStreamCategory"/> 依赖属性。 </summary>
-        public static readonly DependencyProperty AudioStreamCategoryProperty = DependencyProperty.Register(nameof(AudioStreamCategory), typeof(AudioStreamCategory), typeof(MFMediaElement), new PropertyMetadata(AudioStreamCategory.Movie));
+        public static readonly DependencyProperty AudioStreamCategoryProperty = DependencyProperty.Register(nameof(AudioStreamCategory), typeof(AudioStreamCategory), typeof(AVMediaElement), new PropertyMetadata(AudioStreamCategory.Movie));
         /// <summary>获取或设置音频流类别。默认值为 <see cref="AudioStreamCategory.Movie"/></summary>
-        /// <remarks>只对下一次设置 <see cref="MFSource"/> 或加载媒体时生效。</remarks>
+        /// <remarks>只对下一次设置 <see cref="MediaSource"/> 或加载媒体时生效。</remarks>
         public AudioStreamCategory AudioStreamCategory
         {
             get => (AudioStreamCategory)GetValue(AudioStreamCategoryProperty);
             set => SetValue(AudioStreamCategoryProperty, value);
         }
+#endif
         #endregion
 
         #region DependencyProperty.RegisterReadOnly
-        private static readonly DependencyPropertyKey IsEndedPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsEnded), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(true));
+        private static readonly DependencyPropertyKey IsEndedPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsEnded), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(true));
         /// <summary>标识 <see cref="IsEnded"/> 只读依赖属性 </summary>
         public static readonly DependencyProperty IsEndedProperty = IsEndedPropertyKey.DependencyProperty;
         /// <summary>获取播放是否已到达媒体末尾。</summary>
@@ -148,7 +149,7 @@ namespace SpaceCG.Controls
             get => (bool)GetValue(IsEndedProperty);
             protected set => SetValue(IsEndedPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey IsPausedPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsPaused), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(true));
+        private static readonly DependencyPropertyKey IsPausedPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsPaused), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(true));
         /// <summary>标识 <see cref="IsPaused"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty IsPausedProperty = IsPausedPropertyKey.DependencyProperty;
         /// <summary>获取媒体是否处于暂停状态。</summary>
@@ -158,7 +159,7 @@ namespace SpaceCG.Controls
             get => (bool)GetValue(IsPausedProperty);
             protected set => SetValue(IsPausedPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey IsPlayingPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsPlaying), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+        private static readonly DependencyPropertyKey IsPlayingPropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsPlaying), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="IsPlaying"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty IsPlayingProperty = IsPlayingPropertyKey.DependencyProperty;
         /// <summary>获取媒体是否正在播放。</summary>
@@ -167,7 +168,8 @@ namespace SpaceCG.Controls
             get => (bool)GetValue(IsPlayingProperty);
             protected set => SetValue(IsPlayingPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey NumberOfStreamsPropertyKey = DependencyProperty.RegisterReadOnly(nameof(NumberOfStreams), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
+
+        private static readonly DependencyPropertyKey NumberOfStreamsPropertyKey = DependencyProperty.RegisterReadOnly(nameof(NumberOfStreams), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
         /// <summary>标识 <see cref="NumberOfStreams"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty NumberOfStreamsProperty = NumberOfStreamsPropertyKey.DependencyProperty;
         /// <summary>获取当前媒体中的流数量。</summary>
@@ -176,28 +178,28 @@ namespace SpaceCG.Controls
             get => (int)GetValue(NumberOfStreamsProperty);
             protected set => SetValue(NumberOfStreamsPropertyKey, value);
         }
-
-        private static readonly DependencyPropertyKey HasVideoPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasVideo), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+        private static readonly DependencyPropertyKey HasVideoPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasVideo), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="HasVideo"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty HasVideoProperty = HasVideoPropertyKey.DependencyProperty;
         /// <summary>获取当前媒体是否包含视频流。</summary>
-        /// <remarks>仅在 <see cref="MediaEngineEvent.LoadedMetadata"/> 后能较准确确定。</remarks>
+        /// <remarks>仅在 <see cref="MediaElementEvent.LoadedMetadata"/> 后能较准确确定。</remarks>
         public bool HasVideo
         {
             get => (bool)GetValue(HasVideoProperty);
             protected set => SetValue(HasVideoPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey HasAudioPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasAudio), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+        private static readonly DependencyPropertyKey HasAudioPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasAudio), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="HasAudio"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty HasAudioProperty = HasAudioPropertyKey.DependencyProperty;
         /// <summary>获取当前媒体是否包含音频流。</summary>
-        /// <remarks>仅在 <see cref="MediaEngineEvent.LoadedMetadata"/> 后能较准确确定。</remarks>
+        /// <remarks>仅在 <see cref="MediaElementEvent.LoadedMetadata"/> 后能较准确确定。</remarks>
         public bool HasAudio
         {
             get => (bool)GetValue(HasAudioProperty);
             protected set => SetValue(HasAudioPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey CurrentTimePropertyKey = DependencyProperty.RegisterReadOnly(nameof(CurrentTime), typeof(TimeSpan), typeof(MFMediaElement), new PropertyMetadata(TimeSpan.Zero));
+
+        private static readonly DependencyPropertyKey CurrentTimePropertyKey = DependencyProperty.RegisterReadOnly(nameof(CurrentTime), typeof(TimeSpan), typeof(AVMediaElement), new PropertyMetadata(TimeSpan.Zero));
         /// <summary>标识 <see cref="CurrentTime"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty CurrentTimeProperty = CurrentTimePropertyKey.DependencyProperty;
         /// <summary>获取当前播放位置。</summary>
@@ -206,7 +208,7 @@ namespace SpaceCG.Controls
             get => (TimeSpan)GetValue(CurrentTimeProperty);
             protected set => SetValue(CurrentTimePropertyKey, value);
         }
-        private static readonly DependencyPropertyKey DurationPropertyKey = DependencyProperty.RegisterReadOnly(nameof(Duration), typeof(TimeSpan), typeof(MFMediaElement), new PropertyMetadata(TimeSpan.Zero));
+        private static readonly DependencyPropertyKey DurationPropertyKey = DependencyProperty.RegisterReadOnly(nameof(Duration), typeof(TimeSpan), typeof(AVMediaElement), new PropertyMetadata(TimeSpan.Zero));
         /// <summary>标识 <see cref="Duration"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty DurationProperty = DurationPropertyKey.DependencyProperty;
         /// <summary>获取当前媒体时长。</summary>
@@ -217,35 +219,35 @@ namespace SpaceCG.Controls
             protected set => SetValue(DurationPropertyKey, value);
         }
 
-        private static readonly DependencyPropertyKey PixelWidthPropertyKey = DependencyProperty.RegisterReadOnly(nameof(PixelWidth), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
-        /// <summary>标识 <see cref="PixelWidth"/> 只读依赖属性。 </summary>
-        public static readonly DependencyProperty PixelWidthProperty = PixelWidthPropertyKey.DependencyProperty;
+        private static readonly DependencyPropertyKey VideoWidthPropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoWidth), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
+        /// <summary>标识 <see cref="VideoWidth"/> 只读依赖属性。 </summary>
+        public static readonly DependencyProperty VideoWidthProperty = VideoWidthPropertyKey.DependencyProperty;
         /// <summary>获取媒体源或图片的像素宽度。</summary>
-        public int PixelWidth
+        public int VideoWidth
         {
-            get => (int)GetValue(PixelWidthProperty);
-            protected set => SetValue(PixelWidthPropertyKey, value);
+            get => (int)GetValue(VideoWidthProperty);
+            protected set => SetValue(VideoWidthPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey PixelHeightPropertyKey = DependencyProperty.RegisterReadOnly(nameof(PixelHeight), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
-        /// <summary>标识 <see cref="PixelHeight"/> 只读依赖属性。 </summary>
-        public static readonly DependencyProperty PixelHeightProperty = PixelHeightPropertyKey.DependencyProperty;
+        private static readonly DependencyPropertyKey VideoHeightPropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoHeight), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
+        /// <summary>标识 <see cref="VideoHeight"/> 只读依赖属性。 </summary>
+        public static readonly DependencyProperty VideoHeightProperty = VideoHeightPropertyKey.DependencyProperty;
         /// <summary>获取媒体源或图片的像素高度。</summary>
-        public int PixelHeight
+        public int VideoHeight
         {
-            get => (int)GetValue(PixelHeightProperty);
-            protected set => SetValue(PixelHeightPropertyKey, value);
+            get => (int)GetValue(VideoHeightProperty);
+            protected set => SetValue(VideoHeightPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey FrameRatePropertyKey = DependencyProperty.RegisterReadOnly(nameof(FrameRate), typeof(double), typeof(MFMediaElement), new PropertyMetadata(0.0));
-        /// <summary>标识 <see cref="FrameRate"/> 只读依赖属性。 </summary>
-        public static readonly DependencyProperty FrameRateProperty = FrameRatePropertyKey.DependencyProperty;
+        private static readonly DependencyPropertyKey VideoFrameRatePropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoFrameRate), typeof(double), typeof(AVMediaElement), new PropertyMetadata(0.0));
+        /// <summary>标识 <see cref="VideoFrameRate"/> 只读依赖属性。 </summary>
+        public static readonly DependencyProperty VideoFrameRateProperty = VideoFrameRatePropertyKey.DependencyProperty;
         /// <summary>获取当前视频流的帧率。</summary>
         /// <remarks>无视频流或无法获取帧率时为 0。</remarks>
-        public double FrameRate
+        public double VideoFrameRate
         {
-            get => (double)GetValue(FrameRateProperty);
-            protected set => SetValue(FrameRatePropertyKey, value);
+            get => (double)GetValue(VideoFrameRateProperty);
+            protected set => SetValue(VideoFrameRatePropertyKey, value);
         }
-        private static readonly DependencyPropertyKey VideoAvgBitratePropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoAvgBitrate), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
+        private static readonly DependencyPropertyKey VideoAvgBitratePropertyKey = DependencyProperty.RegisterReadOnly(nameof(VideoAvgBitrate), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
         /// <summary>标识 <see cref="VideoAvgBitrate"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty VideoAvgBitrateProperty = VideoAvgBitratePropertyKey.DependencyProperty;
         /// <summary>获取当前视频流的平均码率(bit/s)。</summary>
@@ -256,7 +258,7 @@ namespace SpaceCG.Controls
             protected set => SetValue(VideoAvgBitratePropertyKey, value);
         }
 
-        private static readonly DependencyPropertyKey AudioChannelsPropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioChannels), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
+        private static readonly DependencyPropertyKey AudioChannelsPropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioChannels), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
         /// <summary>标识 <see cref="AudioChannels"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty AudioChannelsProperty = AudioChannelsPropertyKey.DependencyProperty;
         /// <summary>获取当前音频流的通道数。无音频流时通道数为 0。</summary>
@@ -265,7 +267,7 @@ namespace SpaceCG.Controls
             get => (int)GetValue(AudioChannelsProperty);
             protected set => SetValue(AudioChannelsPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey AudioBitsPerSamplePropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioBitsPerSample), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
+        private static readonly DependencyPropertyKey AudioBitsPerSamplePropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioBitsPerSample), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
         /// <summary>标识 <see cref="AudioBitsPerSample"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty AudioBitsPerSampleProperty = AudioBitsPerSamplePropertyKey.DependencyProperty;
         /// <summary>获取当前音频流的每样本位数（位深），无音频流时为 0。</summary>
@@ -274,7 +276,7 @@ namespace SpaceCG.Controls
             get => (int)GetValue(AudioBitsPerSampleProperty);
             protected set => SetValue(AudioBitsPerSamplePropertyKey, value);
         }
-        private static readonly DependencyPropertyKey AudioSampleRatePropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioSampleRate), typeof(int), typeof(MFMediaElement), new PropertyMetadata(0));
+        private static readonly DependencyPropertyKey AudioSampleRatePropertyKey = DependencyProperty.RegisterReadOnly(nameof(AudioSampleRate), typeof(int), typeof(AVMediaElement), new PropertyMetadata(0));
         /// <summary>标识 <see cref="AudioSampleRate"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty AudioSampleRateProperty = AudioSampleRatePropertyKey.DependencyProperty;
         /// <summary>获取当前音频流的音频采样率(AudioSamplesPerSecond)，单位 Hz，无音频流时为 0。</summary>
@@ -284,7 +286,7 @@ namespace SpaceCG.Controls
             protected set => SetValue(AudioSampleRatePropertyKey, value);
         }
 
-        private static readonly DependencyPropertyKey CanSeekPropertyKey = DependencyProperty.RegisterReadOnly(nameof(CanSeek), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+        private static readonly DependencyPropertyKey CanSeekPropertyKey = DependencyProperty.RegisterReadOnly(nameof(CanSeek), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="CanSeek"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty CanSeekProperty = CanSeekPropertyKey.DependencyProperty;
         /// <summary>获取当前媒体是否支持定位。</summary>
@@ -293,7 +295,7 @@ namespace SpaceCG.Controls
             get => (bool)GetValue(CanSeekProperty);
             protected set => SetValue(CanSeekPropertyKey, value);
         }
-        private static readonly DependencyPropertyKey CanPausePropertyKey = DependencyProperty.RegisterReadOnly(nameof(CanPause), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+        private static readonly DependencyPropertyKey CanPausePropertyKey = DependencyProperty.RegisterReadOnly(nameof(CanPause), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="CanPause"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty CanPauseProperty = CanPausePropertyKey.DependencyProperty;
         /// <summary>获取当前媒体是否支持暂停。</summary>
@@ -302,16 +304,17 @@ namespace SpaceCG.Controls
             get => (bool)GetValue(CanPauseProperty);
             protected set => SetValue(CanPausePropertyKey, value);
         }
-        private static readonly DependencyPropertyKey IsLiveSourcePropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsLiveSource), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+        private static readonly DependencyPropertyKey IsLiveSourcePropertyKey = DependencyProperty.RegisterReadOnly(nameof(IsLiveSource), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="IsLiveSource"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty IsLiveSourceProperty = IsLiveSourcePropertyKey.DependencyProperty;
-        /// <summary>获取当前媒体源是否为实时源，例如直播流。</summary>
+        /// <summary>获取当前媒体源是否为实时源，例如直播流、相机流。</summary>
         public bool IsLiveSource
         {
             get => (bool)GetValue(IsLiveSourceProperty);
             protected set => SetValue(IsLiveSourcePropertyKey, value);
         }
-        private static readonly DependencyPropertyKey HasSlowSeekPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasSlowSeek), typeof(bool), typeof(MFMediaElement), new PropertyMetadata(false));
+#if false
+        private static readonly DependencyPropertyKey HasSlowSeekPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasSlowSeek), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
         /// <summary>标识 <see cref="HasSlowSeek"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty HasSlowSeekProperty = HasSlowSeekPropertyKey.DependencyProperty;
         /// <summary>获取当前媒体是否可能存在慢速定位。</summary>
@@ -322,43 +325,35 @@ namespace SpaceCG.Controls
             protected set => SetValue(HasSlowSeekPropertyKey, value);
         }
 
-        private static readonly DependencyPropertyKey ErrorCodePropertyKey = DependencyProperty.RegisterReadOnly(nameof(ErrorCode), typeof(MediaEngineErr), typeof(MFMediaElement), new PropertyMetadata(MediaEngineErr.Noerror));
+        private static readonly DependencyPropertyKey ErrorCodePropertyKey = DependencyProperty.RegisterReadOnly(nameof(ErrorCode), typeof(MediaElementErr), typeof(AVMediaElement), new PropertyMetadata(MediaElementErr.Noerror));
         /// <summary>标识 <see cref="ErrorCode"/> 只读依赖属性。 </summary>
         public static readonly DependencyProperty ErrorCodeProperty = ErrorCodePropertyKey.DependencyProperty;
-        /// <summary>获取最近一次 MediaEngine 错误事件对应的错误码。</summary>
-        public MediaEngineErr ErrorCode
+        /// <summary>获取最近一次 MediaElement 错误事件对应的错误码。</summary>
+        public MediaElementErr ErrorCode
         {
-            get => (MediaEngineErr)GetValue(ErrorCodeProperty);
+            get => (MediaElementErr)GetValue(ErrorCodeProperty);
             protected set => SetValue(ErrorCodePropertyKey, value);
         }
+#endif
         #endregion
 
         /// <summary>
         /// 需要重置的只读媒体状态属性 Key 列表
         /// </summary>
-        private static readonly DependencyPropertyKey[] MediaStateKeys =
+        //private static readonly DependencyPropertyKey[] MediaPropertyKeys =
+        protected static readonly List<DependencyPropertyKey> MediaPropertyKeys = new List<DependencyPropertyKey>()
         {
             IsEndedPropertyKey, IsPausedPropertyKey, IsPlayingPropertyKey,
             NumberOfStreamsPropertyKey, HasAudioPropertyKey, HasVideoPropertyKey,
             DurationPropertyKey, CurrentTimePropertyKey,
-            CanSeekPropertyKey, CanPausePropertyKey, IsLiveSourcePropertyKey, HasSlowSeekPropertyKey,
-            FrameRatePropertyKey, PixelWidthPropertyKey, PixelHeightPropertyKey, VideoAvgBitratePropertyKey,
+            CanSeekPropertyKey, CanPausePropertyKey, IsLiveSourcePropertyKey, //HasSlowSeekPropertyKey,
+            VideoFrameRatePropertyKey, VideoWidthPropertyKey, VideoHeightPropertyKey, VideoAvgBitratePropertyKey,
             AudioChannelsPropertyKey, AudioSampleRatePropertyKey, AudioBitsPerSamplePropertyKey,
-            ErrorCodePropertyKey,
+            //ErrorCodePropertyKey,
         };
 
-        static MFMediaElement()
-        {
-            MediaManager.Startup();
-            if (Application.Current != null)
-            {
-                Application.Current.Exit += (s, e) => { MediaManager.Shutdown(); };
-            }
-            else
-            {
-                AppDomain.CurrentDomain.ProcessExit += (s, e) => { MediaManager.Shutdown(); };
-            }
-
+        static AVMediaElement()
+        {            
             var audioDevices = AudioEndpointEnumerator.GetRenderEndpoints(AudioDeviceState.Active);
             for (var i = 0; i < audioDevices.Count; i++)
                 Trace.TraceInformation($"AudioDevice({i}) {audioDevices[i]}");
@@ -368,20 +363,18 @@ namespace SpaceCG.Controls
         /// <remarks>按各依赖属性 DefaultMetadata.DefaultValue 重置</remarks>
         protected virtual void ResetMediaState()
         {
-            //var forType = typeof(MFMediaElement);
-            for (var i = 0; i < MediaStateKeys.Length; i++)
+            for (var i = 0; i < MediaPropertyKeys.Count; i++)
             {
-                var key = MediaStateKeys[i];
+                var key = MediaPropertyKeys[i];
                 var property = key.DependencyProperty;
                 SetValue(key, property.DefaultMetadata.DefaultValue);
-                //SetValue(key, property.GetMetadata(forType).DefaultValue);
             }
         }
 
-        /// <summary>设计模式下根据 <see cref="MFSource"/> 显示轻量预览。</summary>
+        /// <summary>设计模式下根据 <see cref="MediaSource"/> 显示轻量预览。</summary>
         protected abstract void UpdateDesignModePreview();
 
-        /// <summary>打开当前 <see cref="MFSource"/>。</summary>
+        /// <summary>打开当前 <see cref="MediaSource"/>。</summary>
         protected abstract void OpenMediaSource();
     }
 

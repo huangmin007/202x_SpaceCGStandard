@@ -11,6 +11,7 @@ using System.Windows.Media.Imaging;
 using System.Runtime.InteropServices;
 using SharpDX;
 using SharpDX.Win32;
+using SharpDX.Multimedia;
 using SharpDX.MediaFoundation;
 using SharpDX.Mathematics.Interop;
 using D3D11 = SharpDX.Direct3D11;
@@ -27,7 +28,7 @@ namespace SpaceCG.Controls
     /// <para>图片源使用 WPF 解码后写入 D3D9 RenderTarget；音视频源使用 MediaEngine 解码，并通过独立渲染线程送帧。</para>
     /// <para>注意：<see cref="MediaEngineEvent.TimeUpdate"/> 事件频率较高，建议通过 <see cref="EnableTimeUpdate"/> 控制，并在事件处理中做节流。</para>
     /// </remarks>
-    public sealed class MEMediaElement : MFMediaElement
+    public sealed class MEMediaElement : AVMediaElement
     {
         #region DependencyProperty.Register        
         /// <summary>标识 <see cref="TimelineMarkerTimer"/> 依赖属性。</summary>
@@ -66,7 +67,7 @@ namespace SpaceCG.Controls
         /// <summary>获取或设置媒体引擎是否使用实时模式。</summary>
         /// <remarks>
         /// <para>该属性主要面向低延迟网络流。</para>
-        /// <para>只对下一次设置 <see cref="MFSource"/> 或加载媒体时生效。</para>
+        /// <para>只对下一次设置 <see cref="AVMediaElement.MediaSource"/> 或加载媒体时生效。</para>
         /// </remarks>
         public bool RealTimeMode
         {
@@ -87,6 +88,48 @@ namespace SpaceCG.Controls
         {
             get => (bool)GetValue(EnableTimeUpdateProperty);
             set => SetValue(EnableTimeUpdateProperty, value);
+        }
+
+        /// <summary>标识 <see cref="AudioEndpointRole"/> 依赖属性。 </summary>
+        public static readonly DependencyProperty AudioEndpointRoleProperty = DependencyProperty.Register(nameof(AudioEndpointRole), typeof(AudioEndpointRole), typeof(AVMediaElement), new PropertyMetadata(AudioEndpointRole.Multimedia));
+        /// <summary>获取或设置音频设备终端角色。默认值为 <see cref="AudioEndpointRole.Multimedia"/>。 </summary>
+        /// <remarks>只对下一次设置 <see cref="MediaSource"/> 或加载媒体时生效。</remarks>
+        public AudioEndpointRole AudioEndpointRole
+        {
+            get => (AudioEndpointRole)GetValue(AudioEndpointRoleProperty);
+            set => SetValue(AudioEndpointRoleProperty, value);
+        }
+        /// <summary>标识 <see cref="AudioStreamCategory"/> 依赖属性。 </summary>
+        public static readonly DependencyProperty AudioStreamCategoryProperty = DependencyProperty.Register(nameof(AudioStreamCategory), typeof(AudioStreamCategory), typeof(AVMediaElement), new PropertyMetadata(AudioStreamCategory.Movie));
+        /// <summary>获取或设置音频流类别。默认值为 <see cref="AudioStreamCategory.Movie"/></summary>
+        /// <remarks>只对下一次设置 <see cref="MediaSource"/> 或加载媒体时生效。</remarks>
+        public AudioStreamCategory AudioStreamCategory
+        {
+            get => (AudioStreamCategory)GetValue(AudioStreamCategoryProperty);
+            set => SetValue(AudioStreamCategoryProperty, value);
+        }
+        #endregion
+
+        #region DependencyProperty.RegisterReadOnly
+        private static readonly DependencyPropertyKey HasSlowSeekPropertyKey = DependencyProperty.RegisterReadOnly(nameof(HasSlowSeek), typeof(bool), typeof(AVMediaElement), new PropertyMetadata(false));
+        /// <summary>标识 <see cref="HasSlowSeek"/> 只读依赖属性。 </summary>
+        public static readonly DependencyProperty HasSlowSeekProperty = HasSlowSeekPropertyKey.DependencyProperty;
+        /// <summary>获取当前媒体是否可能存在慢速定位。</summary>
+        /// <remarks>边下边播时，定位到尚未下载的部分可能耗时较长。</remarks>
+        public bool HasSlowSeek
+        {
+            get => (bool)GetValue(HasSlowSeekProperty);
+            private set => SetValue(HasSlowSeekPropertyKey, value);
+        }
+
+        private static readonly DependencyPropertyKey ErrorCodePropertyKey = DependencyProperty.RegisterReadOnly(nameof(ErrorCode), typeof(MediaEngineErr), typeof(AVMediaElement), new PropertyMetadata(MediaEngineErr.Noerror));
+        /// <summary>标识 <see cref="ErrorCode"/> 只读依赖属性。 </summary>
+        public static readonly DependencyProperty ErrorCodeProperty = ErrorCodePropertyKey.DependencyProperty;
+        /// <summary>获取最近一次 MediaEngine 错误事件对应的错误码。</summary>
+        public MediaEngineErr ErrorCode
+        {
+            get => (MediaEngineErr)GetValue(ErrorCodeProperty);
+            private set => SetValue(ErrorCodePropertyKey, value);
         }
         #endregion
 
@@ -117,6 +160,18 @@ namespace SpaceCG.Controls
 
         static MEMediaElement()
         {
+            MediaManager.Startup();
+            if (Application.Current != null)
+            {
+                Application.Current.Exit += (s, e) => { MediaManager.Shutdown(); };
+            }
+            else
+            {
+                AppDomain.CurrentDomain.ProcessExit += (s, e) => { MediaManager.Shutdown(); };
+            }
+
+            MediaPropertyKeys.AddRange(new[] {HasSlowSeekPropertyKey, ErrorCodePropertyKey });
+
             LoopProperty.OverrideMetadata(typeof(MEMediaElement), new PropertyMetadata(OnPropertyChangedCallback));
             MutedProperty.OverrideMetadata(typeof(MEMediaElement), new PropertyMetadata(OnPropertyChangedCallback));
             VolumeProperty.OverrideMetadata(typeof(MEMediaElement), new PropertyMetadata(OnPropertyChangedCallback));
@@ -171,7 +226,6 @@ namespace SpaceCG.Controls
             if (engine == null || engine.IsDisposed) return;
             if (ErrorCode != MediaEngineErr.Noerror) return;
 
-            // FirstFrameReady 有时会渲染失败，也需要在这里实时渲染
             if (HasVideo) UpdateDisplay();
 
             if (IsPlaying)
@@ -286,7 +340,7 @@ namespace SpaceCG.Controls
             Trace.TraceInformation($"{nameof(MEMediaElement)} {nameof(CreateD3D11Texture)} SharedHanlde:0x{sharedHandle.ToInt64():X8} TextureSize:{width}x{height}");
 
             // 创建 D3D9 RenderTarget 纹理
-            CreateD3D9Texture(width, height, ref sharedHandle);            
+            CreateD3D9Texture(width, height, ref sharedHandle);
         }
         /// <summary>释放 D3D11 共享纹理、DXGI Surface 和 D3D9 RenderTarget 纹理。</summary>
         private void DisposeD3D11Texture()
@@ -321,27 +375,27 @@ namespace SpaceCG.Controls
         #endregion
 
         #region UpdateDesignModePreview/ResetMediaState/ApplyEngineSettings
-        /// <summary>设计模式下根据 <see cref="MFSource"/> 显示轻量预览。</summary>
+        /// <summary>设计模式下根据 <see cref="AVMediaElement.MediaSource"/> 显示轻量预览。</summary>
         /// <remarks>图片显示首帧；视频尝试创建 MediaEngine 并解码一帧。文件不存在或为音频时显示占位图。</remarks>
         protected override void UpdateDesignModePreview()
         {
             if (!DesignerProperties.GetIsInDesignMode(this)) return;
-            if (MFSource == null || string.IsNullOrWhiteSpace(MFSource.OriginalString))
+            if (MediaSource == null || string.IsNullOrWhiteSpace(MediaSource.OriginalString))
             {
-                this.Source = MFExtensions.CreateDesignPlaceholder(nameof(MEMediaElement));
+                this.Source = MediaElementExtensions.CreateDesignPlaceholder(nameof(MEMediaElement));
                 return;
             }
             // 不是本地文件
-            if (!MFSource.IsFile)
+            if (!MediaSource.IsFile)
             {
-                this.Source = MFExtensions.CreateDesignPlaceholder(nameof(MEMediaElement), MFSource.OriginalString);                
+                this.Source = MediaElementExtensions.CreateDesignPlaceholder(nameof(MEMediaElement), MediaSource.OriginalString);                
                 return;
             }
             // 检查文件是否存在，或者是音频文件(不预览音频)
-            var filePath = Path.GetFullPath(MFSource.LocalPath);
+            var filePath = Path.GetFullPath(MediaSource.LocalPath);
             if (!File.Exists(filePath) || filePath.IsAudioExtension())
             {
-                this.Source = MFExtensions.CreateDesignPlaceholder(nameof(MEMediaElement), filePath);
+                this.Source = MediaElementExtensions.CreateDesignPlaceholder(nameof(MEMediaElement), filePath);
                 return;
             }
 
@@ -435,7 +489,7 @@ namespace SpaceCG.Controls
         #endregion
 
         #region OpenMediaSource/OnMediaEngineEvent/OnLoadedMetadata
-        /// <summary>打开当前 <see cref="MFSource"/>。</summary>
+        /// <summary>打开当前 <see cref="AVMediaElement.MediaSource"/>。</summary>
         /// <remarks>
         /// <para>本地图片使用 WPF 解码后写入 D3D9 RenderTarget。</para>
         /// <para>其它媒体源交由 MediaEngine.Load 处理。</para>
@@ -443,17 +497,17 @@ namespace SpaceCG.Controls
         /// </remarks>
         protected override void OpenMediaSource()
         {
-            if (MFSource == null || string.IsNullOrWhiteSpace(MFSource.OriginalString)) return;
+            if (MediaSource == null || string.IsNullOrWhiteSpace(MediaSource.OriginalString)) return;
 
             // 源路径 Uri → MediaEngine 源字符串：本地文件取 LocalPath（避开 file:// 转义），其余取 AbsoluteUri。
-            var source = MFSource.IsFile ? MFSource.LocalPath : MFSource.IsAbsoluteUri ? MFSource.AbsoluteUri : MFSource.OriginalString;
+            var source = MediaSource.IsFile ? MediaSource.LocalPath : MediaSource.IsAbsoluteUri ? MediaSource.AbsoluteUri : MediaSource.OriginalString;
             Trace.TraceInformation($"{nameof(OpenMediaSource)}:\"{source}\"");
 
             CreateD3D11Device();
             if (_mediaEngineEx != null && !_mediaEngineEx.IsDisposed) _mediaEngineEx.Pause();
 
             // 本地文件
-            if (MFSource.IsFile)
+            if (MediaSource.IsFile)
             {
                 var filePath = Path.GetFullPath(source);
                 if (!File.Exists(filePath)) return;
@@ -468,10 +522,9 @@ namespace SpaceCG.Controls
                         bitmapFrame.Freeze();
 
                         ResetMediaState();
-                        //DisposeD3D11Texture();
                         
-                        PixelWidth = bitmapFrame.PixelWidth;
-                        PixelHeight = bitmapFrame.PixelHeight;
+                        VideoWidth = bitmapFrame.PixelWidth;
+                        VideoHeight = bitmapFrame.PixelHeight;
                         MediaEventChanged?.Invoke(this, new MediaChangedEventArgs(MediaEngineEvent.LoadedMetadata, 0, 0));
 
                         RenderBitmapSource(bitmapFrame);
@@ -508,12 +561,9 @@ namespace SpaceCG.Controls
                 try { engine.GetNativeVideoSize(out width, out height); } catch { }
             }
 
-            HasAudio = hasAudio;
-            HasVideo = hasVideo;
-            PixelWidth = width;
-            PixelHeight = height;
-            NumberOfStreams = numberOfStreams;
-            engine.Tag = hasVideo;  // 允许渲染
+            VideoWidth = width;
+            VideoHeight = height;
+            NumberOfStreams = numberOfStreams;            
 
             IsEnded = false;
             IsPaused = true;
@@ -559,7 +609,7 @@ namespace SpaceCG.Controls
                     {
                         int num = (int)(frameRate >> 32);            // 高 32 位分子
                         int den = (int)(frameRate & 0xFFFFFFFF);     // 低 32 位分母
-                        FrameRate = num > 0 && den > 0 ? (double)num / den : 0.0;
+                        VideoFrameRate = num > 0 && den > 0 ? (double)num / den : 0.0;
                     }
                     if (engine.TryGetStreamAttributeValue(i, MediaTypeAttributeKeys.AvgBitrate.Guid, out uint avgBitrate))
                     {
@@ -583,9 +633,11 @@ namespace SpaceCG.Controls
                 }
             }
 
+            HasAudio = hasAudio;
+            HasVideo = hasVideo; 
             // 检查是否启动渲染线程
+            engine.Tag = hasVideo;  // 允许渲染
             if (hasVideo) StartRenderThread(); // Opened 情况下可以 Seek
-            //if (AutoPlay && hasVideo) StartRenderThread();
         }
         /// <summary>MediaEngine 回调入口。</summary>
         /// <remarks>
@@ -617,9 +669,9 @@ namespace SpaceCG.Controls
                                 width = 1024;
                                 height = 1024;
                             }
-                            var description = $"MFSource: {MFSource.OriginalString}\r\nMediaEngine Error: {errorCode}({(int)errorCode}) param2=0x{param2:X8}";
+                            var description = $"MediaSource: {MediaSource.OriginalString}\r\nMediaEngine Error: {errorCode}({(int)errorCode}) param2=0x{param2:X8}";
 
-                            RenderBitmapSource(MFExtensions.CreateTextBitmap(width, height, description));
+                            RenderBitmapSource(MediaElementExtensions.CreateTextBitmap(width, height, description));
                         }
                         MediaEventChanged?.Invoke(this, new MediaChangedEventArgs(mediaEvent, param1, param2));
                     });
@@ -661,11 +713,11 @@ namespace SpaceCG.Controls
                     });
                     return;
 
-                case MediaEngineEvent.FirstFrameReady:  // 首帧就绪，可呈现，在没有自动播放时，手动渲染一帧显示
+                case MediaEngineEvent.FirstFrameReady:  // 首帧就绪，可呈现
                     var autoPlay = _mediaEngineEx.AutoPlay;
                     BeginInvokeOnUIThread(() =>
                     {
-                        if (!autoPlay) RenderVideoFrame();
+                        //if (!autoPlay) RenderVideoFrame();
                         MediaEventChanged?.Invoke(this, new MediaChangedEventArgs(mediaEvent, param1, param2));
                     });
                     return;
@@ -720,13 +772,14 @@ namespace SpaceCG.Controls
             try
             {
                 engine.GetNativeVideoSize(out var width, out var height);
+                //Trace.WriteLine($"GetNativeVideoSize: {width}x{height}");
                 if (width < 1 || height < 1) return false;
                 dstRawRect = new RawRectangle(0, 0, width, height);
 
                 var dxgiSurface = _dxgiSurface;
-                var surfaceSurface = D3D9RTSurface;
+                var d3d9Surface = D3D9RTSurface;
                 // 纹理未创建，则直接创建。注意：这里需要同步创建，在执行渲染
-                if (dxgiSurface == null || surfaceSurface == null || dxgiSurface.IsDisposed || surfaceSurface.IsDisposed)
+                if (dxgiSurface == null || d3d9Surface == null || dxgiSurface.IsDisposed || d3d9Surface.IsDisposed)
                 {
                     this.Dispatcher.Invoke(() => CreateD3D11Texture(width, height));
                 }
@@ -805,7 +858,8 @@ namespace SpaceCG.Controls
                 var engine = _mediaEngineEx;
                 if (device == null || device.IsDisposed || engine == null || engine.IsDisposed)
                 {
-                    if (!stopwatch.IsRunning) stopwatch.Start();
+                    lastPts = long.MinValue;
+                    if (!stopwatch.IsRunning) stopwatch.Restart();
                     cancellationToken.WaitHandle.WaitOne(WaitMilliseconds * 2);
                     continue;
                 }
@@ -814,16 +868,17 @@ namespace SpaceCG.Controls
                 // 这里不能把暂停做为前置条件，暂停后 FrameStep 功能会受影响，暂停状态下 Seek 时渲染会受影响
                 // Tag 属性用于最后一次控制是否渲染
                 var duration = engine.Duration;
-                if (double.IsNaN(duration) || duration <= 0 || !engine.HasVideo() || (engine.Tag is bool enabledRender && enabledRender == false)) // || engine.IsPaused)
+                if (double.IsNaN(duration) || duration <= 0.0 || !engine.HasVideo() || (engine.Tag is bool enabledRender && enabledRender == false)) // || engine.IsPaused)
                 {
-                    if (!stopwatch.IsRunning) stopwatch.Start();
-                    cancellationToken.WaitHandle.WaitOne(WaitMilliseconds * 2);
+                    lastPts = long.MinValue;
+                    if (!stopwatch.IsRunning) stopwatch.Restart();
+                    cancellationToken.WaitHandle.WaitOne(WaitMilliseconds);
                     continue;
                 }
 
                 #region 获取、检查 Video Pts 是否有推进                
                 try
-                {
+                {                    
                     if (!engine.OnVideoStreamTick(out pts) || pts < 0 || pts == lastPts)  // 没有新帧就等待
                     {
                         cancellationToken.WaitHandle.WaitOne(WaitMilliseconds);
@@ -874,8 +929,8 @@ namespace SpaceCG.Controls
         /// <remarks>图片源、已错误媒体源或尚未创建 MediaEngine 时，调用会被忽略。</remarks>
         public void Play()
         {
-            if (MFSource == null || string.IsNullOrWhiteSpace(MFSource.OriginalString)) return;
-            if (MFSource.IsFile && MFSource.LocalPath.IsImageExtension()) return;
+            if (MediaSource == null || string.IsNullOrWhiteSpace(MediaSource.OriginalString)) return;
+            if (MediaSource.IsFile && MediaSource.LocalPath.IsImageExtension()) return;
             if (ErrorCode == MediaEngineErr.Decode || ErrorCode == MediaEngineErr.SourceNotSupported) return;
 
             var mediaEngine = _mediaEngineEx;

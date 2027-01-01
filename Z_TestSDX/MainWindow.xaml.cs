@@ -27,7 +27,7 @@ namespace Z_TestSDX
             InitializeComponent();
         }
 
-        private MEMediaElement meElement;
+        //private MEMediaElement meElement;
 
 
         /// <summary>数字键 1/2/3 切换示例：1=摄像头(SourceReader) 2=MediaEngine播放 3=桌面捕获</summary>
@@ -76,33 +76,33 @@ namespace Z_TestSDX
                     meElement.RenderColor(Colors.Green);
                     break;
                 case Key.NumPad1:
-                    meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\video\\loop\\2_1.mp4");
+                    meElement.MediaSource = new Uri("D:\\Videos\\TestVideo\\video\\loop\\2_1.mp4");
                     break;
                 case Key.NumPad2:
-                    meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\Brain.mov");
+                    meElement.MediaSource = new Uri("D:\\Videos\\TestVideo\\Brain.mov");
                     //meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\video\\loop\\3_1.mp4");
                     break;
                 case Key.NumPad3:
                     //meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\1080P_Test2.mp4");                
-                    meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\1080P_Test2.mp4");
+                    meElement.MediaSource = new Uri("D:\\Videos\\TestVideo\\1080P_Test2.mp4");
                     break;
                 case Key.NumPad4:
-                    meElement.MFSource = new Uri("D:\\Pictures\\Resources\\zh-CN.jpg\\0.Page_Content_CN.jpg");
+                    meElement.MediaSource = new Uri("D:\\Pictures\\Resources\\zh-CN.jpg\\0.Page_Content_CN.jpg");
                     break;
                 case Key.NumPad5:
-                    meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\images\\test_8192.jpg");
+                    meElement.MediaSource = new Uri("D:\\Videos\\TestVideo\\images\\test_8192.jpg");
                     break;
                 case Key.NumPad6:
-                    meElement.MFSource = new Uri("D:\\Videos\\TestVideo\\images\\拼图.png");
+                    meElement.MediaSource = new Uri("D:\\Videos\\TestVideo\\images\\拼图.png");
                     break;
                 case Key.NumPad7:
-                    meElement.MFSource = new Uri("C:\\Users\\Public\\Music\\281089.mp3");
+                    meElement.MediaSource = new Uri("C:\\Users\\Public\\Music\\281089.mp3");
                     break;
                 case Key.NumPad8:
-                    meElement.MFSource = new Uri("C:\\Users\\Public\\Music\\281116.mp3");
+                    meElement.MediaSource = new Uri("C:\\Users\\Public\\Music\\281116.mp3");
                     break;
                 case Key.NumPad9:
-                    meElement.MFSource = new Uri("C:\\Users\\Public\\Music\\3600801.wav");
+                    meElement.MediaSource = new Uri("C:\\Users\\Public\\Music\\3600801.wav");
                     break;
 
                 case Key.Space:

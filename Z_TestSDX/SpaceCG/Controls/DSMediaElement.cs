@@ -12,8 +12,10 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Media.Media3D;
 using DirectShowLib;
 using SharpDX;
+using SharpDX.Direct3D9;
 using SpaceCG.Extensions;
 
 namespace SpaceCG.Controls
@@ -21,7 +23,7 @@ namespace SpaceCG.Controls
     /// <summary>
     /// 基于 DirectShow 
     /// </summary>
-    public sealed class DSMediaElement : MFMediaElement
+    public sealed class DSMediaElement : AVMediaElement
     {
         private FilterGraph __filterGraph;
         private SampleGrabber __sampleGrabber;
@@ -48,12 +50,15 @@ namespace SpaceCG.Controls
             var hwnd = new WindowInteropHelper(window).Handle;
             _hwndSource = HwndSource.FromHwnd(hwnd);
             _hwndSource.AddHook(WndProc);
-            
+            CompositionTarget.Rendering += CompositionTarget_Rendering;
+
             base.OnLoaded(e);
             OpenMediaSource();
         }
         protected override void OnUnloaded(RoutedEventArgs e)
         {
+            CompositionTarget.Rendering -= CompositionTarget_Rendering;
+
             if (_hwndSource != null)
             {
                 _hwndSource.RemoveHook(WndProc);
@@ -89,17 +94,35 @@ namespace SpaceCG.Controls
             base.OnUnloaded(e);
         }
 
+        private void CompositionTarget_Rendering(object sender, EventArgs e)
+        {
+            UpdateDisplay();
+        }
+
         protected override void OpenMediaSource()
         {
-            if (MFSource == null || string.IsNullOrWhiteSpace(MFSource.OriginalString)) return;
-            if (!MFSource.IsFile) return;
+            if (MediaSource == null || string.IsNullOrWhiteSpace(MediaSource.OriginalString)) return;
+            if (!MediaSource.IsFile) return;
 
-            var filePath = Path.GetFullPath(MFSource.LocalPath);
+            var filePath = Path.GetFullPath(MediaSource.LocalPath);
             if (!File.Exists(filePath))
             {
                 return;
             }
+#if false
+            Guid iid = new Guid("FC51A551-D5E7-11D9-AF55-00054E43FF02");
+            DirectShowExtensions.DXVA2CreateVideoService(D3D9DeviceEx.NativePointer, ref iid, out IntPtr svcPtr);
 
+            // 3) 枚举模式 GUID，再查该模式的渲染目标格式
+            var svc = (IDirectXVideoDecoderService)Marshal.GetObjectForIUnknown(svcPtr);
+            svc.GetDecoderDeviceGuids(out uint count, out IntPtr guidsPtr);
+            for (int i = 0; i < count; i++)
+            {
+                Guid g = (Guid)Marshal.PtrToStructure(IntPtr.Add(guidsPtr, i * 16), typeof(Guid));
+                svc.GetDecoderRenderTargets(ref g, out uint rtCount, out IntPtr fmtsPtr);
+                // fmtsPtr 是 uint 数组，如 0x3231564E -> 'NV12'；最后 FreeCoTaskMem
+            }
+#endif
             __filterGraph = new FilterGraph();
             _graphBuilder = __filterGraph as IGraphBuilder;
             _mediaControl = __filterGraph as IMediaControl;
@@ -130,23 +153,25 @@ namespace SpaceCG.Controls
                             var majorType = mediaTypes[0].majorType;
                             var formatType = mediaTypes[0].formatType;
 
-                            Trace.WriteLine($"MajorType:{majorType}({DsToString.MediaTypeToString(majorType)}) FormatType:{formatType}({DsToString.MediaFormatTypeToString(formatType)})");
+                            var subType = mediaTypes[0].subType;
+
+                            Trace.WriteLine($"MajorType:{majorType}({DsToString.MediaTypeToString(majorType)}) SubType:{subType}({DsToString.MediaSubTypeToString(subType)}) FormatType:{formatType}({DsToString.MediaFormatTypeToString(formatType)})");
                             if (majorType == MediaType.Video)
                             {
                                 HasVideo = true;
                                 if (formatType == FormatType.VideoInfo)
                                 {
                                     var info = Marshal.PtrToStructure<VideoInfoHeader>(mediaTypes[0].formatPtr);
-                                    PixelWidth = info.BmiHeader.Width;
-                                    PixelHeight = Math.Abs(info.BmiHeader.Height);
-                                    FrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
+                                    VideoWidth = info.BmiHeader.Width;
+                                    VideoHeight = Math.Abs(info.BmiHeader.Height);
+                                    VideoFrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
                                 }
                                 else if (formatType == FormatType.VideoInfo2 || formatType == FormatType.Mpeg2Video)
                                 {
                                     var info = Marshal.PtrToStructure<VideoInfoHeader2>(mediaTypes[0].formatPtr);
-                                    PixelWidth = info.BmiHeader.Width;
-                                    PixelHeight = Math.Abs(info.BmiHeader.Height);
-                                    FrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
+                                    VideoWidth = info.BmiHeader.Width;
+                                    VideoHeight = Math.Abs(info.BmiHeader.Height);
+                                    VideoFrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
                                 }
                             }
                             else if (majorType == MediaType.Audio && formatType == FormatType.WaveEx)
@@ -185,7 +210,7 @@ namespace SpaceCG.Controls
                 enumPins.Release();
             }
 
-            Trace.WriteLine($"PixelWidth:{PixelWidth} PixelHeight:{PixelHeight} FrameRate:{FrameRate} AudioChannels:{AudioChannels} AudioSampleRate:{AudioSampleRate} AudioBitsPerSample:{AudioBitsPerSample}");
+            Trace.WriteLine($"PixelWidth:{VideoWidth} PixelHeight:{VideoHeight} FrameRate:{VideoFrameRate} AudioChannels:{AudioChannels} AudioSampleRate:{AudioSampleRate} AudioBitsPerSample:{AudioBitsPerSample}");
             var videoPins = new List<IPin>();
             var audioPins = new List<IPin>();
             var outputPins = sourceFilter.GetPins(PinDirection.Output);
@@ -264,15 +289,16 @@ namespace SpaceCG.Controls
                             if (connectedType.formatType == FormatType.VideoInfo && connectedType.formatPtr != IntPtr.Zero)
                             {
                                 var info = Marshal.PtrToStructure<VideoInfoHeader>(connectedType.formatPtr);
-                                PixelWidth = info.BmiHeader.Width;
-                                PixelHeight = Math.Abs(info.BmiHeader.Height);
-                                FrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
-                                int stride = ((PixelWidth * info.BmiHeader.BitCount + 31) / 32) * 4;
+                                VideoWidth = info.BmiHeader.Width;
+                                VideoHeight = Math.Abs(info.BmiHeader.Height);
+                                VideoFrameRate = info.AvgTimePerFrame > 0 ? 10000000.0 / info.AvgTimePerFrame : 0;
+                                int stride = ((VideoWidth * info.BmiHeader.BitCount + 31) / 32) * 4;
                             }
 
-                            _dirtyRect = new Int32Rect(0, 0, PixelWidth, PixelHeight);
-                            _writeableBitmap = new WriteableBitmap(PixelWidth, PixelHeight, 96, 96, PixelFormats.Bgra32, null);
-                            this.Source = _writeableBitmap;
+                            CreateD3D9Texture(VideoWidth, VideoHeight);
+                            _dirtyRect = new Int32Rect(0, 0, VideoWidth, VideoHeight);
+                            //_writeableBitmap = new WriteableBitmap(PixelWidth, PixelHeight, 96, 96, PixelFormats.Bgra32, null);
+                            //this.Source = _writeableBitmap;
                         }
                         finally
                         {
@@ -341,9 +367,14 @@ namespace SpaceCG.Controls
             
         }
 
+        Stopwatch _stopwatch = new Stopwatch();
+        private Surface _offscreenSurface;
+
         internal void RenderBuffer(double sampleTime, IntPtr buffer, int bufferLength)
         {
             int stride = _dirtyRect.Width * 4;
+            _stopwatch.Restart();
+#if false
             _writeableBitmap.WritePixels(_dirtyRect, buffer, bufferLength, stride);
 
             _writeableBitmap.Lock();
@@ -356,6 +387,43 @@ namespace SpaceCG.Controls
                 DsError.ThrowExceptionForHR(_mediaSeeking.GetCurrentPosition(out long pos));
                 CurrentTime = TimeSpan.FromTicks(pos);
             }
+#else
+#if true
+            IntPtr pSrc = buffer;
+            int srcStride = stride;
+            if (true) // bottom-up 源：从内存最后一行起用负 stride 倒序读
+            {
+                pSrc = IntPtr.Add(buffer, (_dirtyRect.Height - 1) * stride);
+                srcStride = -stride;
+            }
+
+            if (_offscreenSurface == null)
+                _offscreenSurface = Surface.CreateOffscreenPlainEx(D3D9DeviceEx, _dirtyRect.Width, _dirtyRect.Height, Format.A8R8G8B8, Pool.Default, Usage.None);
+            //using (var _offscreenSurface = Surface.CreateOffscreenPlainEx(D3D9DeviceEx, _dirtyRect.Width, _dirtyRect.Height, Format.A8R8G8B8, Pool.Default, Usage.None))
+            {
+                var lockRect = _offscreenSurface.LockRectangle(LockFlags.None);
+
+                try
+                {
+                    int hr = NativeMethods.MFCopyImage(lockRect.DataPointer, lockRect.Pitch, pSrc, srcStride, stride, _dirtyRect.Height);
+                    //NativeMethods.MFCopyImage(lockRect.DataPointer, lockRect.Pitch, buffer, stride, stride, _dirtyRect.Height);
+                }
+                finally
+                {
+                    _offscreenSurface.UnlockRectangle();
+                }
+
+                D3D9DeviceEx.StretchRectangle(_offscreenSurface, D3D9RTSurface, TextureFilter.None);                
+            }
+#else
+           
+#endif
+
+            //UpdateDisplay();
+#endif
+
+            var ms = _stopwatch.ElapsedMilliseconds;
+            Trace.WriteLine($"use:::{ms}");
         }
     }
 
@@ -371,6 +439,10 @@ namespace SpaceCG.Controls
     /// </remarks>
     internal static class DirectShowExtensions
     {
+        // 2) 用无窗口 D3D9Ex 设备拿服务（不需要 HWND）
+        [DllImport("dxva2.dll")]
+        public static extern int DXVA2CreateVideoService(IntPtr pDD, ref Guid riid, out IntPtr ppService);
+
         /// <summary>安全释放通过 out 参数或 QI 获得的 COM 对象。</summary>
         public static void ReleaseComObject(ref object comObject)
         {
@@ -578,19 +650,31 @@ namespace SpaceCG.Controls
         {
             try
             {
-                Trace.WriteLine($"[{DateTime.Now:hh:mm:ss.fff}] SampleTime:{sampleTime},,,{Thread.CurrentThread.ManagedThreadId}");
+                //Trace.WriteLine($"[{DateTime.Now:hh:mm:ss.fff}] SampleTime:{sampleTime},,,{Thread.CurrentThread.ManagedThreadId}");
                 //if (_owner._pending.Count >= MaxQueueFrames) return 0;
                 //var copy = new byte[BufferLen];
                 //Marshal.Copy(pBuffer, copy, 0, BufferLen);
                 //_owner._pending.Enqueue((SampleTime, copy));
 
-                _owner.Dispatcher.BeginInvoke((Action)(() =>
-                {
+                //_owner.Dispatcher.BeginInvoke((Action)(() =>
+                //{
                     _owner.RenderBuffer(sampleTime, pBuffer, bufferLen);
-                }));
+                //}));
             }
             catch { /* 绝不把异常抛过 COM 边界 */ }
             return 0;
         }
     }
+
+    [ComImport, Guid("FC51A551-D5E7-11D9-AF55-00054E43FF02"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+    interface IDirectXVideoDecoderService
+    {
+        [PreserveSig] int CreateSurface(uint W, uint H, uint BackBuffers, uint Format, uint Pool, uint Usage, uint DxvaType, out IntPtr ppSurface, IntPtr pSharedHandle);
+        [PreserveSig] int GetDecoderDeviceGuids(out uint pCount, out IntPtr pGuids);
+        [PreserveSig] int GetDecoderRenderTargets(ref Guid Guid, out uint pCount, out IntPtr pFormats);
+        [PreserveSig] int GetDecoderConfigurations(ref Guid Guid, IntPtr pVideoDesc, IntPtr pReserved, out uint pCount, out IntPtr ppConfigs);
+        [PreserveSig] int CreateVideoDecoder(ref Guid Guid, IntPtr pVideoDesc, IntPtr pConfig, IntPtr ppDecoderRenderTargets, uint n, out IntPtr ppDec);
+    }
+
+
 }

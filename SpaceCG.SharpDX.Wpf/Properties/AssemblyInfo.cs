@@ -5,4 +5,3 @@ using System.Windows;
 
 [assembly: XmlnsPrefix("http://schemas.spacecg.cn/xaml", "sg")]
 [assembly: XmlnsDefinition("http://schemas.spacecg.cn/xaml", "SpaceCG.Controls")]
-[assembly: XmlnsDefinition("http://schemas.spacecg.cn/xaml", "SpaceCG.Converters")]

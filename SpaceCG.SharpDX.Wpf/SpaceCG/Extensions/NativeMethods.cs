@@ -16,7 +16,7 @@ namespace SpaceCG.Extensions
     /// 因此本类方法仅用于受信任的渲染代码，不得暴露给不可信调用方。
     /// </remarks>
     [SecurityCritical, SuppressUnmanagedCodeSecurity]
-    internal static partial class NativeMethods
+    public static partial class NativeMethods
     {
         /// <summary>获取桌面窗口句柄（D3D9 设备创建时的隐藏宿主窗口用）。</summary>
         /// <returns>桌面窗口的 HWND；失败返回 <see cref="IntPtr.Zero"/>。</returns>
